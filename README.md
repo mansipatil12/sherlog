@@ -45,6 +45,16 @@ composite action in [action.yml](action.yml). Add `ANTHROPIC_API_KEY` (and optio
 3. **Investigate**: an LLM loop with tools `read_logs`, `grep_repo`, `read_file`, `git_blame`, `get_run_history`, `run_command_in_sandbox`, `record_hypothesis`. It must finish by calling `submit_diagnosis` (root cause, evidence, risk, calibrated confidence, optional exact-match edits). Step, time and output budgets apply; if the budget runs out the result is forced to low confidence and never becomes a PR.
 4. **Act**: a PR is opened only if all hold: fixes enabled, a patch was proposed, confidence ≥ `fix.min_confidence` (default 0.8), the type is not comment-only (secrets/permissions, infra/CI config and flaky tests default to comment-only), the patch applies cleanly within size limits (`max_files`, `max_changed_lines`), and the patch is **verified** (below). Otherwise a diagnosis comment is posted on the PR (or the commit); when verification was the blocker, the comment says why and shows the command output.
 
+### Similar past failures
+
+Each investigation stores a normalized failure signature (the first error line with numbers and hashes collapsed),
+the root cause, and a redacted copy of the proposed fix. On a new failure, sherlog looks up past investigations of
+**the same repository** whose signature matches (exact, or fuzzy at `similar.min_similarity`, default 0.85; no
+embeddings) and puts up to `similar.max_hints` of them in the agent's first message, ranked verified PRs first.
+They are hints, not answers: the agent is told to confirm them against the current code and logs, and any reused
+patch still has to pass verification below. Hints never cross repositories, and low-confidence past diagnoses
+(`similar.min_confidence`) are ignored. Disable with `similar.enabled: false`.
+
 ### Patch verification
 
 Every proposed fix comes with a `verify_command` (for example `pip install -e .[dev] && pytest tests/test_cart.py`).
@@ -72,6 +82,7 @@ The sandbox has no network by default, so a command that needs to install depend
 | `notifiers` | list of `{name, webhook_env}` |
 | `agent` | `max_steps`, `max_seconds`, `max_tool_output_bytes` |
 | `fix` | `enabled`, `min_confidence`, `max_files`, `max_changed_lines`, `comment_only_types`, `branch_prefix`, `verify`, `verify_timeout_seconds` |
+| `similar` | `enabled`, `min_similarity`, `max_hints`, `lookback`, `min_confidence` |
 | `sandbox` | `enabled`, `image`, `allow_network`, `timeout_seconds`, `memory`, `cpus` |
 | top level | `history_runs`, `db_path`, `extra_redact_patterns` |
 
