@@ -154,6 +154,15 @@ class GitHubActionsProvider:
         return self._req("POST", f"/repos/{repo}/pulls",
                          json={"title": title, "head": head, "base": base, "body": body}).json()["html_url"]
 
+    def get_pr_state(self, repo: str, pr_url: str) -> str:
+        m = re.search(r"/pull/(\d+)", pr_url)
+        if not m:
+            raise GitHubError(f"not a pull request url: {pr_url}")
+        d = self._get(f"/repos/{repo}/pulls/{m.group(1)}")
+        if d.get("merged") or d.get("merged_at"):  # type: ignore[union-attr]
+            return "merged"
+        return "open" if d.get("state") == "open" else "closed"  # type: ignore[union-attr]
+
     def post_comment(self, repo: str, run: RunInfo, body: str) -> str:
         """Comment on the PR if there is one, else on the failing commit."""
         if run.pr_number:

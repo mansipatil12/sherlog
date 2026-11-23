@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sherlog dashboard</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>sherlog</h1>
+  <p class="sub">CI failure investigations</p>
+</header>
+<main>
+  <section id="tiles" class="tiles" aria-label="Summary"></section>
+
+  <section class="card" aria-labelledby="h-types">
+    <h2 id="h-types">Failures by type</h2>
+    <div id="types"></div>
+  </section>
+
+  <section class="card" aria-labelledby="h-cal">
+    <h2 id="h-cal">Confidence calibration</h2>
+    <p class="hint">Share of sherlog's PRs that were merged, by the confidence it stated. Bars near the dotted
+      diagonal mean its confidence can be trusted. A merge is a proxy for "the fix was right".</p>
+    <div id="cal-reco" class="reco"></div>
+    <div id="cal-chart"></div>
+  </section>
+
+  <section class="card" aria-labelledby="h-list">
+    <h2 id="h-list">Recent investigations</h2>
+    <div class="table-wrap"><table id="list"></table></div>
+  </section>
+</main>
+<aside id="detail" class="detail" hidden aria-live="polite"></aside>
+<script src="/app.js"></script>
+</body>
+</html>

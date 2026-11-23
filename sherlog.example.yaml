@@ -38,6 +38,10 @@ similar:                     # reuse earlier root causes/fixes of this repo as h
   min_similarity: 0.85
   max_hints: 3
 
+calibration:                 # used by `sherlog calibrate` and the dashboard
+  target_precision: 0.9      # share of opened PRs you want to see merged
+  min_samples: 10
+
 history_runs: 10
 db_path: ~/.sherlog/sherlog.db
 # extra_redact_patterns: ['internal-[a-z0-9]{12}']

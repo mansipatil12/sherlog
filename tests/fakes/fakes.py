@@ -85,6 +85,14 @@ class FakeProvider:
         self.writes.append(("pr", head, base, title, body))
         return f"https://github.com/{repo}/pull/7"
 
+    pr_states: dict = {}
+
+    def get_pr_state(self, repo, pr_url):
+        v = self.pr_states.get(pr_url, "open")
+        if isinstance(v, Exception):
+            raise v
+        return v
+
     def post_comment(self, repo, run, body):
         self.writes.append(("comment", body))
         return f"https://github.com/{repo}/commit/c#comment"

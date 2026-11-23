@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS investigations (
   outcome TEXT NOT NULL, fixed INTEGER NOT NULL DEFAULT 0, pr_url TEXT,
   seconds_to_diagnose REAL, steps INTEGER, input_tokens INTEGER, output_tokens INTEGER,
   model TEXT, root_cause TEXT, verification TEXT DEFAULT '',
-  signature TEXT DEFAULT '', fix_json TEXT DEFAULT '', flaky_rate REAL
+  signature TEXT DEFAULT '', fix_json TEXT DEFAULT '', flaky_rate REAL,
+  pr_state TEXT DEFAULT '', pr_state_at TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_inv_repo ON investigations(repo);
 """
@@ -48,6 +49,7 @@ class Record(BaseModel):
     verification: str = ""  # passed | failed | skipped | '' (no patch / verification off)
     signature: str = ""  # normalized first error line, used to find similar past failures
     fix_json: str = ""  # {"summary", "edits"} of the proposed fix, for reuse as a hint
+    pr_state: str = ""  # '' | open | merged | closed (filled in by `sherlog sync`)
     flaky_rate: float | None = None  # measured failure rate from sandbox reruns (flaky_test only)
 
 
@@ -63,7 +65,8 @@ class Store:
 
     # columns added after v0.1.0: name -> DDL type
     _ADDED = {"verification": "TEXT DEFAULT ''", "signature": "TEXT DEFAULT ''", "fix_json": "TEXT DEFAULT ''",
-              "flaky_rate": "REAL"}
+              "flaky_rate": "REAL",
+              "pr_state": "TEXT DEFAULT ''", "pr_state_at": "TEXT DEFAULT ''"}
 
     def _migrate(self) -> None:
         have = {r["name"] for r in self._conn.execute("PRAGMA table_info(investigations)")}
@@ -89,6 +92,20 @@ class Store:
         if since:
             q += " AND created_at>=?"; args.append(since)
         return self._conn.execute(q + " ORDER BY id", args).fetchall()
+
+    def get(self, inv_id: int):
+        return self._conn.execute("SELECT * FROM investigations WHERE id=?", (inv_id,)).fetchone()
+
+    def pending_prs(self):
+        """Opened PRs whose final state (merged/closed) we don't know yet."""
+        return self._conn.execute(
+            "SELECT * FROM investigations WHERE outcome='pr' AND pr_url<>'' AND pr_state IN ('', 'open') ORDER BY id"
+        ).fetchall()
+
+    def set_pr_state(self, inv_id: int, state: str) -> None:
+        with self._conn:
+            self._conn.execute("UPDATE investigations SET pr_state=?, pr_state_at=? WHERE id=?",
+                               (state, datetime.now(timezone.utc).isoformat(timespec="seconds"), inv_id))
 
     def similar(self, repo: str, signature: str, cfg, exclude_run_id: str = "") -> list[SimilarFailure]:
         """Past investigations of the *same repo* with a similar failure signature, best first.

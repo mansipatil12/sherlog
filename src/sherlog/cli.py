@@ -91,6 +91,78 @@ def stats(
         console.print(t)
 
 
+def _provider(cfg: Config, repo: str = ""):
+    token = os.environ.get(cfg.provider.token_env, "")
+    return get_plugin("sherlog.providers", cfg.provider.name)(token=token, api_url=cfg.provider.api_url, default_repo=repo)
+
+
+@app.command()
+def sync(config: Optional[Path] = typer.Option(None, "--config", "-c"), as_json: bool = typer.Option(False, "--json")):
+    """Refresh merged/closed status of the PRs sherlog opened (needed for `calibrate` and the dashboard)."""
+    from .sync import sync_pr_states
+    cfg = load_config(config)
+    r = sync_pr_states(Store(os.path.expanduser(cfg.db_path)), _provider(cfg))
+    if as_json:
+        typer.echo(json.dumps(r, indent=2))
+        return
+    console.print(f"Checked {r['checked']} open PRs: {r['states'] or 'nothing to do'}")
+    for e in r["errors"]:
+        console.print(f"[yellow]- {e}[/]")
+
+
+@app.command()
+def calibrate(
+    config: Optional[Path] = typer.Option(None, "--config", "-c"),
+    target: Optional[float] = typer.Option(None, help="Wanted merge rate of opened PRs (default from config)"),
+    min_samples: Optional[int] = typer.Option(None, help="Resolved PRs needed before recommending"),
+    do_sync: bool = typer.Option(False, "--sync", help="Run `sync` first"),
+    as_json: bool = typer.Option(False, "--json"),
+):
+    """Compare stated confidence with whether PRs were merged, and say whether the threshold is right."""
+    from .calibration import calibrate as calc
+    from .sync import sync_pr_states
+    cfg = load_config(config)
+    store = Store(os.path.expanduser(cfg.db_path))
+    if do_sync:
+        sync_pr_states(store, _provider(cfg))
+    c = calc(store.all(), cfg.fix.min_confidence, target or cfg.calibration.target_precision,
+             min_samples or cfg.calibration.min_samples)
+    if as_json:
+        typer.echo(json.dumps(c, indent=2))
+        return
+    r = c["recommendation"]
+    console.print(f"[bold]Resolved PRs:[/] {c['resolved']} ({c['open']} still open)   "
+                  f"[bold]threshold:[/] {c['current_threshold']}   [bold]target merge rate:[/] {c['target_precision']:.0%}")
+    if c["buckets"]:
+        t = Table("confidence", "PRs", "merged", "merge rate", "95% CI", "mean stated")
+        for b in c["buckets"]:
+            t.add_row(f"{b['lo']:.2f}-{b['hi']:.2f}", str(b["n"]), str(b["merged"]), f"{b['rate']:.0%}",
+                      f"{b['ci_low']:.0%}-{b['ci_high']:.0%}", f"{b['mean_confidence']:.2f}")
+        console.print(t)
+        console.print(f"Expected calibration error: {c['expected_calibration_error']}")
+    console.print(f"[bold]Recommendation ({r['action']}):[/] threshold {r['threshold']}. {r['reason']}")
+    console.print("[dim]Merged is a proxy for correct. PRs only exist above the current threshold, so this can say "
+                  "'raise it', never prove that lowering it is safe.[/]")
+
+
+@app.command()
+def dashboard(
+    config: Optional[Path] = typer.Option(None, "--config", "-c"),
+    db: Optional[Path] = typer.Option(None, "--db", help="Database file (default from config)"),
+    host: str = typer.Option("127.0.0.1", help="Keep this on localhost unless you add your own auth"),
+    port: int = typer.Option(8765),
+):
+    """Serve a local, read-only dashboard of investigations and confidence calibration."""
+    from .dashboard.server import serve
+    cfg = load_config(config)
+    srv = serve(cfg, os.path.expanduser(str(db or cfg.db_path)), host, port)
+    console.print(f"sherlog dashboard on [bold]http://{host}:{port}[/]  (Ctrl+C to stop)")
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        srv.server_close()
+
+
 @app.command()
 def version():
     typer.echo(__version__)

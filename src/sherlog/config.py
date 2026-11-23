@@ -69,12 +69,18 @@ class SimilarConfig(BaseModel):
     min_confidence: float = 0.5  # ignore past diagnoses the agent itself was unsure about
 
 
+class CalibrationConfig(BaseModel):
+    target_precision: float = 0.9  # share of opened PRs we want to see merged
+    min_samples: int = 10  # resolved (merged/closed) PRs needed before recommending anything
+
+
 class Config(BaseModel):
     llm: LLMConfig = Field(default_factory=LLMConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
     fix: FixConfig = Field(default_factory=FixConfig)
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
     similar: SimilarConfig = Field(default_factory=SimilarConfig)
+    calibration: CalibrationConfig = Field(default_factory=CalibrationConfig)
     provider: ProviderConfig = Field(default_factory=ProviderConfig)
     notifiers: list[NotifierConfig] = Field(default_factory=list)
     history_runs: int = 10

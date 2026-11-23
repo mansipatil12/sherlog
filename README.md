@@ -12,6 +12,10 @@ flowchart LR
     E -- no --> G["Diagnosis comment"]
     F --> H["Notify and record"]
     G --> H
+    F -.-> I["sherlog sync<br/>PR merged or closed?"]
+    I -.-> J["Calibration<br/>is the threshold right?"]
+    H -.-> K["Dashboard"]
+    J -.-> K
 ```
 
 - **Model-agnostic**: Anthropic, OpenAI (and OpenAI-compatible gateways), or local models via Ollama.
@@ -113,6 +117,51 @@ The sandbox has no network by default, so a command that needs to install depend
 
 5. **Record**: failure type, time to diagnose, confidence, tokens, outcome and fixed/not go to SQLite (`~/.sherlog/sherlog.db`).
 
+## Dashboard and confidence calibration
+
+```bash
+sherlog sync          # ask GitHub whether the PRs sherlog opened were merged or closed
+sherlog calibrate     # does stated confidence predict merges? is fix.min_confidence in the right place?
+sherlog dashboard     # local, read-only web UI on http://127.0.0.1:8765
+```
+
+![Dashboard with sample data](docs/images/dashboard-sample.png)
+
+*The screenshot is **sample data** from `scripts/seed_demo.py`, not real investigations.*
+
+```mermaid
+flowchart LR
+    I["Investigation<br/>stated confidence"] --> P["PR opened<br/>only if above threshold"]
+    P --> R["Reviewer<br/>merges or closes"]
+    R --> S["sherlog sync<br/>stores pr_state"]
+    S --> C["calibrate<br/>merge rate per confidence bucket"]
+    C --> D{"Merge rate<br/>meets target?"}
+    D -- yes --> K["Keep threshold"]
+    D -- no --> U["Raise to the smallest threshold<br/>that reaches the target"]
+    D -- "too few PRs" --> W["Wait for more data"]
+    C --> V["Dashboard chart"]
+```
+
+`calibrate` buckets the resolved PRs by stated confidence and reports the merge rate with a 95% interval for each
+bucket, plus an expected calibration error (how far stated confidence is from the observed merge rate). It then
+recommends one of:
+
+| Recommendation | When |
+|---|---|
+| `insufficient_data` | fewer than `calibration.min_samples` (default 10) merged-or-closed PRs |
+| `keep` | overall merge rate meets `calibration.target_precision` (default 90%) |
+| `raise` | it doesn't, but a higher threshold (with at least 5 PRs) does: it names the smallest such threshold |
+| `no_threshold_reaches_target` | confidence doesn't separate good fixes from bad ones: consider `fix.enabled: false` |
+
+**Limits, stated plainly.** Merged is a proxy for "the fix was right" (a reviewer may merge a mediocre fix, or close a
+good one that was superseded). And because PRs are only opened above the threshold, the data can tell you to *raise*
+it but can never prove that *lowering* it is safe: `keep` says so explicitly.
+
+The dashboard shows the summary tiles, failures by type, the calibration chart with the recommendation, and a list of
+investigations (click a row for details). It serves on localhost only, is read-only, sends a strict
+Content-Security-Policy, and renders all data with `textContent` since root causes come from model output.
+`sherlog dashboard --db path.db` opens any database; try `python scripts/seed_demo.py /tmp/demo.db` for sample data.
+
 ## Configuration
 
 `sherlog.yaml` (see [sherlog.example.yaml](sherlog.example.yaml)), overridden by environment variables named
@@ -125,6 +174,7 @@ The sandbox has no network by default, so a command that needs to install depend
 | `notifiers` | list of `{name, webhook_env}` |
 | `agent` | `max_steps`, `max_seconds`, `max_tool_output_bytes`, `flaky_max_runs`, `flaky_budget_seconds` |
 | `fix` | `enabled`, `min_confidence`, `max_files`, `max_changed_lines`, `comment_only_types`, `branch_prefix`, `verify`, `verify_timeout_seconds` |
+| `calibration` | `target_precision` (0.9), `min_samples` (10) |
 | `similar` | `enabled`, `min_similarity`, `max_hints`, `lookback`, `min_confidence` |
 | `sandbox` | `enabled`, `image`, `allow_network`, `timeout_seconds`, `memory`, `cpus` |
 | top level | `history_runs`, `db_path`, `extra_redact_patterns` |
