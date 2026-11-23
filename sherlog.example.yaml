@@ -38,6 +38,10 @@ similar:                     # reuse earlier root causes/fixes of this repo as h
   min_similarity: 0.85
   max_hints: 3
 
+chat:                        # follow-up questions about past investigations (dashboard, `sherlog ask`)
+  store_transcript: true     # false = keep no transcript (chat is then unavailable for new runs)
+  max_transcript_kb: 300
+
 summary:                     # plain-language note for non-experts (Slack, PR header, dashboard)
   enabled: true
   use_llm: true              # false = deterministic template, no extra model call

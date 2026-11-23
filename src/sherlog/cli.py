@@ -69,6 +69,8 @@ def investigate(
     for n in res.notes:
         console.print(f"[dim]- {n}[/]")
     console.print(f"[bold]Outcome:[/] {res.outcome.value} {res.url}")
+    if res.id:
+        console.print(f'[dim]Investigation #{res.id}. Follow-up: sherlog ask {res.id} "why did you rule out ...?"[/]')
 
 
 @app.command()
@@ -145,6 +147,40 @@ def calibrate(
     console.print(f"[bold]Recommendation ({r['action']}):[/] threshold {r['threshold']}. {r['reason']}")
     console.print("[dim]Merged is a proxy for correct. PRs only exist above the current threshold, so this can say "
                   "'raise it', never prove that lowering it is safe.[/]")
+
+
+@app.command()
+def history(n: int = typer.Option(20, "-n"), config: Optional[Path] = typer.Option(None, "--config", "-c")):
+    """List recent investigations with their ids (use the id with `sherlog ask`)."""
+    cfg = load_config(config)
+    rows = Store(os.path.expanduser(cfg.db_path)).all()[-n:]
+    t = Table("id", "when", "repo", "type", "conf", "outcome", "root cause")
+    for r in reversed(rows):
+        t.add_row(str(r["id"]), r["created_at"][:16], r["repo"], r["failure_type"], f"{(r['confidence'] or 0):.0%}",
+                  r["outcome"], (r["root_cause"] or "")[:60])
+    console.print(t)
+
+
+@app.command()
+def ask(
+    investigation_id: int = typer.Argument(..., help="Id from `sherlog history` or `sherlog investigate`"),
+    question: str = typer.Argument(..., help='e.g. "Why did you rule out the dependency?"'),
+    config: Optional[Path] = typer.Option(None, "--config", "-c"),
+):
+    """Ask a follow-up question about a past investigation, answered from its stored transcript."""
+    from .chat import ChatUnavailable, answer
+    cfg = load_config(config)
+    store = Store(os.path.expanduser(cfg.db_path))
+    row = store.get(investigation_id)
+    if row is None:
+        console.print(f"[red]No investigation #{investigation_id}[/]")
+        raise typer.Exit(1)
+    try:
+        a = answer(create_llm(cfg.llm), row, question, [], cfg.chat, default_redactor(cfg.extra_redact_patterns))
+    except ChatUnavailable as e:
+        console.print(f"[yellow]{e}[/]")
+        raise typer.Exit(1)
+    console.print(a.text)
 
 
 @app.command()

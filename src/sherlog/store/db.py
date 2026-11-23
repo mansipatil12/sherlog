@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS investigations (
   seconds_to_diagnose REAL, steps INTEGER, input_tokens INTEGER, output_tokens INTEGER,
   model TEXT, root_cause TEXT, verification TEXT DEFAULT '',
   signature TEXT DEFAULT '', fix_json TEXT DEFAULT '', flaky_rate REAL,
-  pr_state TEXT DEFAULT '', pr_state_at TEXT DEFAULT '', summary TEXT DEFAULT ''
+  pr_state TEXT DEFAULT '', pr_state_at TEXT DEFAULT '', summary TEXT DEFAULT '', transcript TEXT DEFAULT '', diagnosis_json TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_inv_repo ON investigations(repo);
 """
@@ -50,6 +50,8 @@ class Record(BaseModel):
     signature: str = ""  # normalized first error line, used to find similar past failures
     fix_json: str = ""  # {"summary", "edits"} of the proposed fix, for reuse as a hint
     summary: str = ""  # plain-language note
+    transcript: str = ""  # redacted agent messages (JSON), for follow-up questions
+    diagnosis_json: str = ""  # full diagnosis + hypotheses + triage (JSON)
     pr_state: str = ""  # '' | open | merged | closed (filled in by `sherlog sync`)
     flaky_rate: float | None = None  # measured failure rate from sandbox reruns (flaky_test only)
 
@@ -68,7 +70,14 @@ class Store:
     _ADDED = {"verification": "TEXT DEFAULT ''", "signature": "TEXT DEFAULT ''", "fix_json": "TEXT DEFAULT ''",
               "flaky_rate": "REAL",
               "pr_state": "TEXT DEFAULT ''", "pr_state_at": "TEXT DEFAULT ''",
-              "summary": "TEXT DEFAULT ''"}
+              "summary": "TEXT DEFAULT ''", "transcript": "TEXT DEFAULT ''", "diagnosis_json": "TEXT DEFAULT ''"}
+
+    _HEAVY = ("transcript", "diagnosis_json")
+
+    @property
+    def _light(self) -> str:
+        cols = [r["name"] for r in self._conn.execute("PRAGMA table_info(investigations)")]
+        return ", ".join(c for c in cols if c not in self._HEAVY)
 
     def _migrate(self) -> None:
         have = {r["name"] for r in self._conn.execute("PRAGMA table_info(investigations)")}
@@ -88,7 +97,7 @@ class Store:
         return cur.lastrowid  # type: ignore[return-value]
 
     def all(self, repo: str | None = None, since: str | None = None) -> list[sqlite3.Row]:
-        q, args = "SELECT * FROM investigations WHERE 1=1", []
+        q, args = f"SELECT {self._light} FROM investigations WHERE 1=1", []
         if repo:
             q += " AND repo=?"; args.append(repo)
         if since:
@@ -101,7 +110,8 @@ class Store:
     def pending_prs(self):
         """Opened PRs whose final state (merged/closed) we don't know yet."""
         return self._conn.execute(
-            "SELECT * FROM investigations WHERE outcome='pr' AND pr_url<>'' AND pr_state IN ('', 'open') ORDER BY id"
+            f"SELECT {self._light} FROM investigations WHERE outcome='pr' AND pr_url<>'' "
+            "AND pr_state IN ('', 'open') ORDER BY id"
         ).fetchall()
 
     def set_pr_state(self, inv_id: int, state: str) -> None:
@@ -118,7 +128,7 @@ class Store:
         if not cfg.enabled or not signature:
             return []
         rows = self._conn.execute(
-            "SELECT * FROM investigations WHERE repo=? AND signature<>'' AND run_id<>? AND confidence>=? "
+            f"SELECT {self._light} FROM investigations WHERE repo=? AND signature<>'' AND run_id<>? AND confidence>=? "
             "ORDER BY id DESC LIMIT ?", (repo, exclude_run_id, cfg.min_confidence, cfg.lookback)).fetchall()
         scored: list[tuple[tuple, SimilarFailure]] = []
         for r in rows:

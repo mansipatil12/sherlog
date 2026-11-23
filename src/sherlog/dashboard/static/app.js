@@ -103,7 +103,7 @@ function list(rows) {
   const body = el("tbody");
   for (const r of rows) {
     const tr = el("tr", { tabindex: "0" });
-    const open = () => showDetail(r.id);
+    const open = () => { location.hash = String(r.id); showDetail(r.id); };
     tr.addEventListener("click", open);
     tr.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
     const pill = (txt, cls) => { const td = el("td"); if (txt) td.append(el("span", { class: "pill " + cls }, txt)); return td; };
@@ -115,6 +115,14 @@ function list(rows) {
   t.append(body);
 }
 
+function section(title) { return el("h4", {}, title); }
+
+function listOf(items) {
+  const ul = el("ul");
+  for (const t of items) ul.append(el("li", {}, t));
+  return ul;
+}
+
 async function showDetail(id) {
   const d = await get("/api/investigations/" + id);
   const box = $("detail");
@@ -122,7 +130,7 @@ async function showDetail(id) {
   box.replaceChildren();
   const close = el("button", { type: "button" }, "Close");
   close.addEventListener("click", () => { box.hidden = true; });
-  box.append(close, el("h3", {}, `${d.repo} · run ${d.run_id}`));
+  box.append(close, el("h3", {}, `${d.repo} · run ${d.run_id} · #${d.id}`));
   const dl = el("dl");
   const add = (k, v) => { if (v !== null && v !== undefined && v !== "") { dl.append(el("dt", {}, k), el("dd", {}, String(v))); } };
   add("Job", d.job); add("Failure type", (d.failure_type || "").replaceAll("_", " "));
@@ -135,16 +143,84 @@ async function showDetail(id) {
   if (d.fix && d.fix.summary) add("Proposed fix", d.fix.summary);
   box.append(dl);
   const u = safeUrl(d.pr_url);
-  if (u) { const a = el("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, "Open pull request"); box.append(a); }
+  if (u) { box.append(el("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, "Open pull request")); }
   if (d.fix && d.fix.edits) for (const e of d.fix.edits) {
     box.append(el("pre", {}, `${e.path}\n- ${e.old}\n+ ${e.new}`));
   }
+  const diag = d.details && d.details.diagnosis;
+  if (diag && diag.evidence && diag.evidence.length) {
+    box.append(section("Evidence"), listOf(diag.evidence.map((e) => `${e.source}: ${e.excerpt}`)));
+  }
+  if (diag && diag.rejected_hypotheses && diag.rejected_hypotheses.length) {
+    box.append(section("Ruled out"), listOf(diag.rejected_hypotheses));
+  }
+  if (d.steps && d.steps.length) {
+    const det = el("details");
+    det.append(el("summary", {}, `Investigation steps (${d.steps.length})`));
+    for (const st of d.steps) {
+      const blk = el("div", { class: "step" });
+      blk.append(el("div", { class: "step-h" }, `step ${st.n}` + (st.text ? ": " + st.text.slice(0, 300) : "")));
+      for (const t of st.tools) {
+        blk.append(el("div", { class: "tool" }, `${t.name} ${JSON.stringify(t.args).slice(0, 200)}`));
+        if (t.result) blk.append(el("pre", {}, t.result.slice(0, 600)));
+      }
+      det.append(blk);
+    }
+    box.append(det);
+  }
+  box.append(chatPanel(d));
+}
+
+function chatPanel(d) {
+  const wrap = el("div", { class: "chat" });
+  wrap.append(section("Ask about this investigation"));
+  if (!d.has_transcript) {
+    wrap.append(el("p", { class: "hint" }, "No transcript was stored for this investigation, so there is nothing to ask about."));
+    return wrap;
+  }
+  wrap.append(el("p", { class: "hint" }, "Answers come only from what sherlog stored for this run. If it never looked at something, it should say so."));
+  const log = el("div", { class: "chat-log", "aria-live": "polite" });
+  const input = el("input", { type: "text", maxlength: "2000", placeholder: "e.g. Why did you rule out the dependency?", "aria-label": "Question" });
+  const send = el("button", { type: "button" }, "Ask");
+  const history = [];
+  const bubble = (who, text) => { const b = el("div", { class: "msg " + who }); b.append(el("strong", {}, who === "me" ? "You" : "sherlog"), el("div", {}, text)); log.append(b); log.scrollTop = log.scrollHeight; return b; };
+  async function ask(q) {
+    q = (q || input.value).trim();
+    if (!q) return;
+    input.value = ""; send.disabled = true;
+    bubble("me", q);
+    const wait = bubble("bot", "Thinking...");
+    try {
+      const r = await fetch(`/api/investigations/${d.id}/chat`, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: q, history }) });
+      const j = await r.json();
+      wait.remove();
+      if (!r.ok) { bubble("err", j.error || "Request failed"); }
+      else { bubble("bot", j.answer); history.push({ role: "user", content: q }, { role: "assistant", content: j.answer }); }
+    } catch (e) { wait.remove(); bubble("err", "Request failed: " + e.message); }
+    send.disabled = false; input.focus();
+  }
+  const chips = el("div", { class: "chips" });
+  for (const q of ["Why did you rule out the other hypotheses?", "What evidence supports the root cause?",
+    "How sure are you, and what did you not verify?", "What would you check next?"]) {
+    const c = el("button", { type: "button", class: "chip" }, q);
+    c.addEventListener("click", () => ask(q));
+    chips.append(c);
+  }
+  send.addEventListener("click", () => ask());
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") ask(); });
+  const row = el("div", { class: "chat-row" });
+  row.append(input, send);
+  wrap.append(chips, log, row);
+  return wrap;
 }
 
 async function main() {
   try {
     const [sum, rows] = await Promise.all([get("/api/summary"), get("/api/investigations")]);
     tiles(sum.stats); types(sum.stats); calibration(sum.calibration); list(rows);
+    const m = location.hash.match(/^#(\d+)$/);  // deep link: /#12 opens investigation 12
+    if (m) showDetail(Number(m[1]));
   } catch (e) {
     $("tiles").replaceChildren(el("div", { class: "empty" }, "Could not load data: " + e.message));
   }

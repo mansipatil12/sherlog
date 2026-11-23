@@ -79,6 +79,13 @@ class SummaryConfig(BaseModel):
     use_llm: bool = True  # False = always use the deterministic template (no extra model call)
 
 
+class ChatConfig(BaseModel):
+    store_transcript: bool = True  # keep the (redacted) agent transcript so you can ask questions later
+    max_transcript_kb: int = 300
+    max_history_turns: int = 10
+    max_question_chars: int = 2000
+
+
 class Config(BaseModel):
     llm: LLMConfig = Field(default_factory=LLMConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
@@ -87,6 +94,7 @@ class Config(BaseModel):
     similar: SimilarConfig = Field(default_factory=SimilarConfig)
     calibration: CalibrationConfig = Field(default_factory=CalibrationConfig)
     summary: SummaryConfig = Field(default_factory=SummaryConfig)
+    chat: ChatConfig = Field(default_factory=ChatConfig)
     provider: ProviderConfig = Field(default_factory=ProviderConfig)
     notifiers: list[NotifierConfig] = Field(default_factory=list)
     history_runs: int = 10

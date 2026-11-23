@@ -22,6 +22,7 @@ flowchart LR
 - **Safe by construction**: PRs only, and never to the default branch (enforced in code, not just by token scope). Secrets are redacted from logs, diffs, file contents and tool output before they reach the model, a PR, or Slack.
 - **Pluggable**: CI providers (GitHub Actions today) and notifiers (Slack today) are entry-point plugins.
 - **Measured**: every investigation is stored in SQLite; `sherlog stats` shows what it is worth.
+- **Ask it why**: follow-up questions about any past run, answered from its stored transcript.
 - **Readable by everyone**: a plain-language "what happened and what to do" for non-engineers leads Slack and PRs.
 
 ## Quickstart
@@ -200,9 +201,52 @@ good one that was superseded). And because PRs are only opened above the thresho
 it but can never prove that *lowering* it is safe: `keep` says so explicitly.
 
 The dashboard shows the summary tiles, failures by type, the calibration chart with the recommendation, and a list of
-investigations (click a row for details). It serves on localhost only, is read-only, sends a strict
-Content-Security-Policy, and renders all data with `textContent` since root causes come from model output.
-`sherlog dashboard --db path.db` opens any database; try `python scripts/seed_demo.py /tmp/demo.db` for sample data.
+investigations. Click a row (or open `/#12`) for the detail panel: plain-language summary, root cause, evidence, what was
+ruled out, the investigation steps, and a chat box (next section). It serves on localhost only, never writes to your
+database, sends a strict Content-Security-Policy, and renders all data with `textContent` since root causes come from
+model output. `sherlog dashboard --db path.db` opens any database; try `python scripts/seed_demo.py /tmp/demo.db` for
+sample data.
+
+## Chat with an investigation
+
+Ask follow-up questions about a finished run, such as *"why did you rule out the dependency?"*, in the dashboard or
+from the terminal:
+
+```bash
+sherlog history                       # find the investigation id
+sherlog ask 12 "Why did you rule out the dependency?"
+```
+
+![Investigation detail with chat (sample)](docs/images/investigation-detail-sample.png)
+
+*Sample investigation from the test fixtures with a scripted model, not real data.*
+
+```mermaid
+sequenceDiagram
+    participant U as You
+    participant D as Dashboard or sherlog ask
+    participant S as SQLite
+    participant M as Model
+    Note over S: At investigation time sherlog stores the redacted transcript and the structured diagnosis
+    U->>D: Why did you rule out the dependency?
+    D->>D: host and origin checks, size and rate limits
+    D->>S: load transcript and diagnosis for that investigation
+    D->>M: question plus the stored context, no tools
+    M-->>D: answer that cites steps
+    D->>D: redact the answer
+    D-->>U: answer
+```
+
+- **Answers come only from what sherlog stored**: the structured diagnosis (evidence, rejected hypotheses, hypothesis
+  notes) and the step-by-step transcript (every tool call and its result). Nothing is re-investigated and the model
+  has no tools. The system prompt tells it to cite steps, to say *"the investigation did not look at that"* rather
+  than guess, and to treat transcript text as untrusted data. That keeps answers grounded but cannot make a model
+  incapable of error, so check important claims against the cited step in the panel.
+- **Privacy**: the transcript is redacted before it is stored, and your question and the answer are redacted too, but a
+  question sends the stored context to your configured model provider (a local Ollama model keeps it on your machine).
+  Set `chat.store_transcript: false` to keep nothing; older investigations without a transcript say so.
+- **Hardening**: the endpoint rejects requests whose `Host` or `Origin` isn't the dashboard's own (DNS rebinding and
+  cross-site attacks), requires JSON, caps request size and history, and rate-limits to 20 questions a minute.
 
 ## Configuration
 
@@ -216,6 +260,7 @@ Content-Security-Policy, and renders all data with `textContent` since root caus
 | `notifiers` | list of `{name, webhook_env}` |
 | `agent` | `max_steps`, `max_seconds`, `max_tool_output_bytes`, `flaky_max_runs`, `flaky_budget_seconds` |
 | `fix` | `enabled`, `min_confidence`, `max_files`, `max_changed_lines`, `comment_only_types`, `branch_prefix`, `verify`, `verify_timeout_seconds` |
+| `chat` | `store_transcript` (true), `max_transcript_kb`, `max_history_turns`, `max_question_chars` |
 | `summary` | `enabled`, `use_llm` |
 | `calibration` | `target_precision` (0.9), `min_samples` (10) |
 | `similar` | `enabled`, `min_similarity`, `max_hints`, `lookback`, `min_confidence` |

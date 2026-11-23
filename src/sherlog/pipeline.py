@@ -11,6 +11,7 @@ from typing import Callable, ContextManager
 
 from .agent.loop import run_agent
 from .agent.tools.registry import ToolEnv
+from .chat import build_transcript
 from .config import Config
 from .context import collect_context, signature
 from .flaky import apply_flaky_evidence
@@ -39,6 +40,7 @@ class Result:
     url: str = ""
     seconds: float = 0.0
     notes: list[str] = field(default_factory=list)
+    id: int = 0  # investigation id in the store (0 for dry runs)
 
 
 @dataclass
@@ -128,8 +130,9 @@ def investigate(deps: Deps, run: str, dry_run: bool = False) -> Result:
         except Exception as e:  # notifier failure must never lose the result
             notes.append(f"notifier {n.name} failed: {e}")
 
+    inv_id = 0
     if not dry_run:
-        deps.store.add(Record(
+        inv_id = deps.store.add(Record(
             provider=ref.provider, repo=ref.repo, run_id=ref.run_id, job=ctx.run.job,
             failure_type=d.failure_type.value, flaky_score=ctx.flaky_score, confidence=d.confidence,
             risk=d.risk.value, outcome=outcome.value, fixed=outcome is Outcome.PR, pr_url=url if outcome is Outcome.PR else "",
@@ -137,8 +140,10 @@ def investigate(deps: Deps, run: str, dry_run: bool = False) -> Result:
             output_tokens=res.output_tokens + extra_out, summary=d.summary, model=deps.llm.model,
             root_cause=deps.redactor.redact(d.root_cause)[:500], signature=ctx.signature,
             fix_json=_fix_json(d, deps.redactor), flaky_rate=d.flaky.rate if d.flaky else None,
-            verification=verification.status if verification else ""))
-    return Result(ctx.run, d, outcome, url, seconds, notes)
+            verification=verification.status if verification else "",
+            transcript=build_transcript(res.transcript, deps.redactor, cfg.chat),
+            diagnosis_json=_diagnosis_json(d, env, tri, deps.redactor)))
+    return Result(ctx.run, d, outcome, url, seconds, notes, inv_id)
 
 
 @contextmanager
@@ -154,3 +159,11 @@ def _fix_json(d: Diagnosis, redactor: Redactor, max_chars: int = 800) -> str:
     return redactor.redact(json.dumps({
         "summary": fp.summary[:500],
         "edits": [{"path": e.path, "old": e.old[:max_chars], "new": e.new[:max_chars]} for e in fp.edits[:3]]}))
+
+
+def _diagnosis_json(d: Diagnosis, env: ToolEnv, tri, redactor: Redactor) -> str:
+    """Everything structured that sherlog concluded, for follow-up questions and the dashboard."""
+    return redactor.redact(json.dumps({
+        "diagnosis": d.model_dump(mode="json", exclude={"fix_proposal"}),
+        "hypotheses": [h.model_dump() for h in env.hypotheses],
+        "heuristic_triage": tri.model_dump(mode="json")}))
