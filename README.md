@@ -43,7 +43,21 @@ composite action in [action.yml](action.yml). Add `ANTHROPIC_API_KEY` (and optio
 1. **Collect**: failed job log, commit diff, workflow YAML, and the last N runs of the same workflow. A flip-rate flakiness score and a normalized failure signature per past failure are derived from the history.
 2. **Triage**: fast deterministic rules classify into `code_bug`, `test_failure`, `flaky_test`, `dependency_issue`, `infra_ci_config`, `secrets_permissions`. The agent can overrule this.
 3. **Investigate**: an LLM loop with tools `read_logs`, `grep_repo`, `read_file`, `git_blame`, `get_run_history`, `run_command_in_sandbox`, `record_hypothesis`. It must finish by calling `submit_diagnosis` (root cause, evidence, risk, calibrated confidence, optional exact-match edits). Step, time and output budgets apply; if the budget runs out the result is forced to low confidence and never becomes a PR.
-4. **Act**: a PR is opened only if all hold: fixes enabled, a patch was proposed, confidence ≥ `fix.min_confidence` (default 0.8), the type is not comment-only (secrets/permissions, infra/CI config and flaky tests default to comment-only), and the patch applies cleanly within size limits (`max_files`, `max_changed_lines`). Otherwise a diagnosis comment is posted on the PR (or the commit).
+4. **Act**: a PR is opened only if all hold: fixes enabled, a patch was proposed, confidence ≥ `fix.min_confidence` (default 0.8), the type is not comment-only (secrets/permissions, infra/CI config and flaky tests default to comment-only), the patch applies cleanly within size limits (`max_files`, `max_changed_lines`), and the patch is **verified** (below). Otherwise a diagnosis comment is posted on the PR (or the commit); when verification was the blocker, the comment says why and shows the command output.
+
+### Patch verification
+
+Every proposed fix comes with a `verify_command` (for example `pip install -e .[dev] && pytest tests/test_cart.py`).
+Before any branch is created, sherlog runs it in the sandbox:
+
+1. on the **unpatched** checkout. It must **fail**, otherwise it does not reproduce the problem and proves nothing;
+2. on a **temporary patched copy** of the repo (your checkout is never modified). It must **pass**.
+
+Only then is the PR opened, with the result in the description. If the command is missing, the sandbox is unavailable
+(no Docker), the baseline passes, it times out, or it still fails after the patch, you get a diagnosis comment instead.
+So **without Docker, sherlog will not open fix PRs**; set `fix.verify: false` to turn this check off (not recommended).
+The sandbox has no network by default, so a command that needs to install dependencies requires `sandbox.allow_network: true`.
+
 5. **Record**: failure type, time to diagnose, confidence, tokens, outcome and fixed/not go to SQLite (`~/.sherlog/sherlog.db`).
 
 ## Configuration
@@ -57,7 +71,7 @@ composite action in [action.yml](action.yml). Add `ANTHROPIC_API_KEY` (and optio
 | `provider` | `name`, `token_env`, `api_url` |
 | `notifiers` | list of `{name, webhook_env}` |
 | `agent` | `max_steps`, `max_seconds`, `max_tool_output_bytes` |
-| `fix` | `enabled`, `min_confidence`, `max_files`, `max_changed_lines`, `comment_only_types`, `branch_prefix` |
+| `fix` | `enabled`, `min_confidence`, `max_files`, `max_changed_lines`, `comment_only_types`, `branch_prefix`, `verify`, `verify_timeout_seconds` |
 | `sandbox` | `enabled`, `image`, `allow_network`, `timeout_seconds`, `memory`, `cpus` |
 | top level | `history_runs`, `db_path`, `extra_redact_patterns` |
 
@@ -69,6 +83,7 @@ composite action in [action.yml](action.yml). Add `ANTHROPIC_API_KEY` (and optio
 | Secrets sent to the model | `redact.py`: known token formats, `key=value` secrets, URL credentials, private keys, high-entropy strings, values of secret-looking env vars, plus your own `extra_redact_patterns`. Applied to the whole initial context and to every tool result |
 | Prompt injection from logs/code | System prompt marks them as untrusted; the agent has no network or write tools; patches are size-limited and need a confidence threshold; a human reviews every PR |
 | Sandboxed commands | Docker with no network by default, no secrets, all capabilities dropped, memory/CPU/pids caps, tmpfs copy of the repo mounted read-only |
+| Fixes that don't fix anything | Patch verification: fails before, passes after, in the sandbox, or no PR |
 | Destructive or huge patches | Exact-match edits (the old text must match exactly once), max files/lines, no `.git` edits |
 
 Redaction is best-effort pattern matching, not a guarantee. Use a model provider you trust with your logs, or a local model.

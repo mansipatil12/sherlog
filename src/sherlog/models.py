@@ -70,6 +70,7 @@ class Edit(BaseModel):
 
 class FixProposal(BaseModel):
     summary: str = ""
+    verify_command: str = ""  # shell command that fails before the patch and passes after
     edits: list[Edit] = Field(default_factory=list)
 
 

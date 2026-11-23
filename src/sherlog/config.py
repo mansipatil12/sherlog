@@ -34,6 +34,8 @@ class FixConfig(BaseModel):
     max_changed_lines: int = 60
     comment_only_types: list[str] = ["secrets_permissions", "infra_ci_config", "flaky_test"]
     branch_prefix: str = "sherlog/fix-"
+    verify: bool = True  # re-run the failing command in the sandbox with the patch applied; PR only if it passes
+    verify_timeout_seconds: int = 300
 
 
 class SandboxConfig(BaseModel):

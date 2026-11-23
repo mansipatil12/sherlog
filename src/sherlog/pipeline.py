@@ -13,7 +13,9 @@ from .agent.tools.registry import ToolEnv
 from .config import Config
 from .context import collect_context
 from .fix.guards import GuardError, should_open_pr
+from .fix.patcher import apply_edits
 from .fix.pr import open_fix_pr, render_body
+from .fix.verify import Verification, verify_patch
 from .llm.base import LLMClient
 from .models import Diagnosis, Outcome, RunInfo
 from .notifiers.base import Notifier
@@ -75,19 +77,31 @@ def investigate(deps: Deps, run: str, dry_run: bool = False) -> Result:
 
         outcome, url = Outcome.NONE, ""
         ok, why = should_open_pr(d, cfg.fix)
+        verification: Verification | None = None
+        if ok and repo_dir is not None:
+            try:
+                files = apply_edits(repo_dir, d.fix_proposal, cfg.fix)  # type: ignore[arg-type]
+            except GuardError as e:
+                ok, why = False, f"patch rejected: {e}"
+            else:
+                if cfg.fix.verify:
+                    verification = verify_patch(d.fix_proposal.verify_command, repo_dir, files,  # type: ignore[union-attr]
+                                                deps.sandbox_factory, cfg, deps.redactor)
+                    if not verification.ok:
+                        ok, why = False, f"patch not verified ({verification.status}): {verification.reason}"
         if dry_run:
             notes.append(f"dry run: would {'open PR' if ok else 'comment'} ({why})")
         else:
             if ok and repo_dir is not None:
                 try:
-                    url = open_fix_pr(prov, ctx, d, repo_dir, cfg.fix, deps.redactor)
+                    url = open_fix_pr(prov, ctx, d, repo_dir, cfg.fix, deps.redactor, verification)
                     outcome = Outcome.PR
                 except (GuardError, ValueError) as e:
                     notes.append(f"fix rejected ({e}); falling back to comment")
             else:
                 notes.append(f"no PR: {why}")
             if outcome is not Outcome.PR:
-                body = deps.redactor.redact(render_body(ctx, d, pr=False))
+                body = deps.redactor.redact(render_body(ctx, d, pr=False, v=verification))
                 url = prov.post_comment(ref.repo, ctx.run, body)
                 outcome = Outcome.COMMENT
 
@@ -103,7 +117,8 @@ def investigate(deps: Deps, run: str, dry_run: bool = False) -> Result:
             failure_type=d.failure_type.value, flaky_score=ctx.flaky_score, confidence=d.confidence,
             risk=d.risk.value, outcome=outcome.value, fixed=outcome is Outcome.PR, pr_url=url if outcome is Outcome.PR else "",
             seconds_to_diagnose=round(seconds, 2), steps=res.steps, input_tokens=res.input_tokens,
-            output_tokens=res.output_tokens, model=deps.llm.model, root_cause=d.root_cause[:500]))
+            output_tokens=res.output_tokens, model=deps.llm.model, root_cause=d.root_cause[:500],
+            verification=verification.status if verification else ""))
     return Result(ctx.run, d, outcome, url, seconds, notes)
 
 

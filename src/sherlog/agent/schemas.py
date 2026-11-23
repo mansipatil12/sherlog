@@ -57,6 +57,7 @@ TOOL_SPECS: list[ToolSpec] = [
                                "risk": {"type": "string", "enum": ["low", "medium", "high"]},
                                "fix_proposal": {"type": "object", "properties": {
                                    "summary": {"type": "string"},
+                                   "verify_command": {"type": "string", "description": "Shell command (run from the repo root in the sandbox) that reproduces the CI failure on the unpatched code and succeeds once the patch is applied, e.g. 'pip install -e .[dev] && pytest tests/test_cart.py -x'. It is run before and after the patch; the PR is only opened if it fails before and passes after."},
                                    "edits": {"type": "array", "items": {
                                        "type": "object", "required": ["path", "old", "new"], "properties": {
                                            "path": {"type": "string"}, "old": {"type": "string"},

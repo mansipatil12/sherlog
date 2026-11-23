@@ -88,3 +88,16 @@ class FakeProvider:
     def post_comment(self, repo, run, body):
         self.writes.append(("comment", body))
         return f"https://github.com/{repo}/commit/c#comment"
+
+
+class PatchAwareSandbox:
+    """Succeeds only if the checkout it was given contains the fix (proves the *patched copy* is what runs)."""
+
+    def __init__(self, d, marker="(1 + tax)", file="src/cart.py", log=None):
+        self.d, self.marker, self.file, self.log = d, marker, file, log
+
+    def run(self, command, timeout=60, network=False):
+        fixed = self.marker in (self.d / self.file).read_text()
+        if self.log is not None:
+            self.log.append((str(self.d), command, fixed))
+        return SandboxResult(exit_code=0 if fixed else 1, output="PASSED" if fixed else "FAILED assert 10 == 12")

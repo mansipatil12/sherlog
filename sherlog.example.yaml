@@ -23,6 +23,8 @@ fix:
   max_files: 3
   max_changed_lines: 60
   comment_only_types: [secrets_permissions, infra_ci_config, flaky_test]
+  verify: true               # PR only if verify_command fails before the patch and passes after (needs Docker)
+  verify_timeout_seconds: 300
 
 sandbox:
   enabled: true
