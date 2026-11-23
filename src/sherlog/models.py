@@ -97,6 +97,21 @@ class Hypothesis(BaseModel):
     evidence: str = ""
 
 
+class FlakyMeasurement(BaseModel):
+    """Measured by sherlog itself (never taken from the model's claims)."""
+    command: str
+    runs: int  # completed reruns (timeouts excluded)
+    failures: int
+    timeouts: int = 0
+    signatures: dict[str, int] = Field(default_factory=dict)  # failure signature -> count
+    ci_low: float = 0.0  # 95% Wilson interval on the failure rate
+    ci_high: float = 1.0
+
+    @property
+    def rate(self) -> float:
+        return self.failures / self.runs if self.runs else 0.0
+
+
 class Diagnosis(BaseModel):
     failure_type: FailureType
     root_cause: str
@@ -106,6 +121,9 @@ class Diagnosis(BaseModel):
     risk: RiskLevel = RiskLevel.MEDIUM
     fix_proposal: FixProposal | None = None
     forced: bool = False  # True if the agent hit a budget without submitting
+    flaky_recommendation: str = ""  # quarantine | fix_race | needs_more_data (flaky_test only)
+    flaky: FlakyMeasurement | None = None  # attached by sherlog from sandbox reruns
+    flaky_note: str = ""
 
 
 class Outcome(str, Enum):

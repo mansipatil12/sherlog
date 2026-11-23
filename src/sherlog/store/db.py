@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS investigations (
   outcome TEXT NOT NULL, fixed INTEGER NOT NULL DEFAULT 0, pr_url TEXT,
   seconds_to_diagnose REAL, steps INTEGER, input_tokens INTEGER, output_tokens INTEGER,
   model TEXT, root_cause TEXT, verification TEXT DEFAULT '',
-  signature TEXT DEFAULT '', fix_json TEXT DEFAULT ''
+  signature TEXT DEFAULT '', fix_json TEXT DEFAULT '', flaky_rate REAL
 );
 CREATE INDEX IF NOT EXISTS idx_inv_repo ON investigations(repo);
 """
@@ -48,6 +48,7 @@ class Record(BaseModel):
     verification: str = ""  # passed | failed | skipped | '' (no patch / verification off)
     signature: str = ""  # normalized first error line, used to find similar past failures
     fix_json: str = ""  # {"summary", "edits"} of the proposed fix, for reuse as a hint
+    flaky_rate: float | None = None  # measured failure rate from sandbox reruns (flaky_test only)
 
 
 class Store:
@@ -61,7 +62,8 @@ class Store:
         self._migrate()
 
     # columns added after v0.1.0: name -> DDL type
-    _ADDED = {"verification": "TEXT DEFAULT ''", "signature": "TEXT DEFAULT ''", "fix_json": "TEXT DEFAULT ''"}
+    _ADDED = {"verification": "TEXT DEFAULT ''", "signature": "TEXT DEFAULT ''", "fix_json": "TEXT DEFAULT ''",
+              "flaky_rate": "REAL"}
 
     def _migrate(self) -> None:
         have = {r["name"] for r in self._conn.execute("PRAGMA table_info(investigations)")}

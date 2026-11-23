@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..config import FixConfig
+from ..flaky import RECOMMENDATIONS, interpret
 from ..models import Context, Diagnosis
 from ..providers.base import CIProvider
 from ..redact import Redactor
@@ -26,6 +27,19 @@ def render_body(ctx: Context, d: Diagnosis, diff: str = "", pr: bool = True,
     ]
     if rej:
         parts.append(f"### Ruled out\n{rej}")
+    if d.flaky or d.flaky_note or d.flaky_recommendation:
+        ft = "### Flakiness\n"
+        if d.flaky:
+            m = d.flaky
+            ft += (f"Reran `{m.command}` **{m.runs}** times in the sandbox: **{m.failures}** failed "
+                   f"(rate {m.rate:.0%}, 95% CI {m.ci_low:.0%} to {m.ci_high:.0%}). {interpret(m)}\n")
+            if m.signatures:
+                ft += "\n" + "\n".join(f"- {c}x `{s}`" for s, c in sorted(m.signatures.items(), key=lambda kv: -kv[1])) + "\n"
+        if d.flaky_note:
+            ft += f"\n⚠️ {d.flaky_note}\n"
+        if d.flaky_recommendation in RECOMMENDATIONS:
+            ft += f"\n**Recommendation: `{d.flaky_recommendation}`.** {RECOMMENDATIONS[d.flaky_recommendation]}"
+        parts.append(ft.rstrip())
     if d.fix_proposal and d.fix_proposal.summary:
         parts.append(f"### Proposed fix\n{d.fix_proposal.summary}")
     if v is not None:

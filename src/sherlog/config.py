@@ -25,6 +25,8 @@ class AgentConfig(BaseModel):
     max_steps: int = 20
     max_seconds: int = 300
     max_tool_output_bytes: int = 12_000
+    flaky_max_runs: int = 10  # cap on reruns per measure_flakiness call
+    flaky_budget_seconds: int = 600  # wall-clock cap per measure_flakiness call
 
 
 class FixConfig(BaseModel):

@@ -22,7 +22,8 @@ class AgentResult:
 
 def run_agent(llm: LLMClient, ctx: Context, tri: Triage, env: ToolEnv, cfg: AgentConfig,
               redactor: Redactor) -> AgentResult:
-    tools = [t for t in TOOL_SPECS if t.name != "run_command_in_sandbox" or env.sandbox is not None]
+    needs_sandbox = {"run_command_in_sandbox", "measure_flakiness"}
+    tools = [t for t in TOOL_SPECS if t.name not in needs_sandbox or env.sandbox is not None]
     messages: list[dict] = [{"role": "user", "content": redactor.redact(initial_message(ctx, tri))}]
     start = time.monotonic()
     tin = tout = 0

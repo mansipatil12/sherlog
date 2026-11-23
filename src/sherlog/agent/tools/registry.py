@@ -4,11 +4,14 @@ from __future__ import annotations
 import fnmatch
 import re
 import subprocess
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from ...models import Context, Hypothesis
+from ...context import signature
+from ...flaky import interpret, wilson_interval
+from ...models import Context, FlakyMeasurement, Hypothesis
 from ...redact import Redactor
 from ...sandbox.base import Sandbox, SandboxUnavailable
 
@@ -25,6 +28,9 @@ class ToolEnv:
     sandbox: Sandbox | None = None
     max_bytes: int = 12_000
     hypotheses: list[Hypothesis] = field(default_factory=list)
+    flaky_measurements: list[FlakyMeasurement] = field(default_factory=list)
+    flaky_max_runs: int = 10
+    flaky_budget_seconds: int = 600
 
     def safe_path(self, rel: str) -> Path:
         if self.repo_dir is None:
@@ -140,6 +146,43 @@ def run_command_in_sandbox(env: ToolEnv, command: str, timeout_seconds=60, netwo
     return f"exit_code={r.exit_code}{' (timed out)' if r.timed_out else ''}\n{r.output[-env.max_bytes:]}"
 
 
+def measure_flakiness(env: ToolEnv, command: str, runs=5, timeout_seconds=120, network=False, **_) -> str:
+    """Rerun a (narrow!) test command several times in the sandbox and report the observed failure rate."""
+    if env.sandbox is None:
+        raise ToolError("sandbox unavailable (Docker missing or disabled); cannot measure flakiness")
+    n = max(1, min(int(runs), env.flaky_max_runs))
+    deadline = time.monotonic() + env.flaky_budget_seconds
+    done = failures = timeouts = 0
+    sigs: dict[str, int] = {}
+    for _i in range(n):
+        if time.monotonic() > deadline:
+            break
+        try:
+            r = env.sandbox.run(command, timeout=min(int(timeout_seconds), 300), network=bool(network))
+        except SandboxUnavailable as e:
+            raise ToolError(str(e))
+        if r.timed_out:
+            timeouts += 1
+            continue
+        done += 1
+        if r.exit_code != 0:
+            failures += 1
+            s = signature(r.output) or f"exit code {r.exit_code}"
+            sigs[s] = sigs.get(s, 0) + 1
+    lo, hi = wilson_interval(failures, done)
+    m = FlakyMeasurement(command=command, runs=done, failures=failures, timeouts=timeouts,
+                         signatures=sigs, ci_low=lo, ci_high=hi)
+    env.flaky_measurements.append(m)
+    lines = [f"{done} completed reruns of `{command}`: {failures} failed "
+             f"(rate {m.rate:.0%}, 95% CI {lo:.0%} to {hi:.0%})" + (f"; {timeouts} timed out" if timeouts else ""),
+             interpret(m)]
+    if len(sigs) > 0:
+        lines.append("failure signatures: " + "; ".join(f"{c}x {s}" for s, c in sorted(sigs.items(), key=lambda kv: -kv[1])))
+        if len(sigs) > 1:
+            lines.append("note: several different failure signatures: possibly more than one problem.")
+    return "\n".join(lines)
+
+
 def record_hypothesis(env: ToolEnv, statement: str, test_plan: str, status="open", evidence="", **_) -> str:
     for h in env.hypotheses:
         if h.statement == statement:
@@ -152,6 +195,7 @@ def record_hypothesis(env: ToolEnv, statement: str, test_plan: str, status="open
 TOOLS: dict[str, Callable[..., str]] = {
     "read_logs": read_logs, "grep_repo": grep_repo, "read_file": read_file, "git_blame": git_blame,
     "get_run_history": get_run_history, "run_command_in_sandbox": run_command_in_sandbox,
+    "measure_flakiness": measure_flakiness,
     "record_hypothesis": record_hypothesis,
 }
 

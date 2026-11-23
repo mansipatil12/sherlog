@@ -35,6 +35,14 @@ TOOL_SPECS: list[ToolSpec] = [
                  "command": {"type": "string"},
                  "timeout_seconds": {"type": "integer", "default": 60, "maximum": 300},
                  "network": {"type": "boolean", "default": False}}}),
+    ToolSpec(name="measure_flakiness",
+             description="Rerun a command several times in the sandbox and report the observed failure rate with a 95% interval and the distinct failure signatures. Use it on the NARROWEST command that runs the suspect test (one test, not the whole suite). Required before you call something a flaky test.",
+             input_schema={"type": "object", "required": ["command"], "properties": {
+                 "command": {"type": "string"},
+                 "runs": {"type": "integer", "default": 5, "minimum": 1, "maximum": 20,
+                          "description": "Reruns; more gives a tighter estimate but costs time"},
+                 "timeout_seconds": {"type": "integer", "default": 120, "maximum": 300},
+                 "network": {"type": "boolean", "default": False}}}),
     ToolSpec(name="record_hypothesis",
              description="Record a hypothesis and how you will test it, or update its status after testing.",
              input_schema={"type": "object", "required": ["statement", "test_plan"], "properties": {
@@ -55,6 +63,8 @@ TOOL_SPECS: list[ToolSpec] = [
                                        "excerpt": {"type": "string"}}}},
                                "rejected_hypotheses": {"type": "array", "items": {"type": "string"}},
                                "risk": {"type": "string", "enum": ["low", "medium", "high"]},
+                               "flaky_recommendation": {"type": "string", "enum": ["quarantine", "fix_race", "needs_more_data"],
+                                                        "description": "Only for flaky_test: quarantine the test, fix a concrete race, or gather more data"},
                                "fix_proposal": {"type": "object", "properties": {
                                    "summary": {"type": "string"},
                                    "verify_command": {"type": "string", "description": "Shell command (run from the repo root in the sandbox) that reproduces the CI failure on the unpatched code and succeeds once the patch is applied, e.g. 'pip install -e .[dev] && pytest tests/test_cart.py -x'. It is run before and after the patch; the PR is only opened if it fails before and passes after."},

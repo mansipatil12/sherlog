@@ -101,3 +101,16 @@ class PatchAwareSandbox:
         if self.log is not None:
             self.log.append((str(self.d), command, fixed))
         return SandboxResult(exit_code=0 if fixed else 1, output="PASSED" if fixed else "FAILED assert 10 == 12")
+
+
+class SequenceSandbox:
+    """Returns scripted (exit_code, output) results in order; repeats the last one when exhausted."""
+
+    def __init__(self, results):
+        self.results, self.commands = list(results), []
+
+    def run(self, command, timeout=60, network=False):
+        self.commands.append(command)
+        item = self.results.pop(0) if len(self.results) > 1 else self.results[0]
+        code, out = item[0], item[1]
+        return SandboxResult(exit_code=code, output=out, timed_out=len(item) > 2 and item[2])

@@ -13,6 +13,7 @@ from .agent.loop import run_agent
 from .agent.tools.registry import ToolEnv
 from .config import Config
 from .context import collect_context, signature
+from .flaky import apply_flaky_evidence
 from .fix.guards import GuardError, should_open_pr
 from .fix.patcher import apply_edits
 from .fix.pr import open_fix_pr, render_body
@@ -76,9 +77,10 @@ def investigate(deps: Deps, run: str, dry_run: bool = False) -> Result:
             except SandboxUnavailable as e:
                 notes.append(f"sandbox disabled: {e}")
         env = ToolEnv(ctx=ctx, repo_dir=repo_dir, redactor=deps.redactor, sandbox=sandbox,
-                      max_bytes=cfg.agent.max_tool_output_bytes)
+                      max_bytes=cfg.agent.max_tool_output_bytes, flaky_max_runs=cfg.agent.flaky_max_runs,
+                      flaky_budget_seconds=cfg.agent.flaky_budget_seconds)
         res = run_agent(deps.llm, ctx, tri, env, cfg.agent, deps.redactor)
-        d = res.diagnosis
+        d = apply_flaky_evidence(res.diagnosis, env.flaky_measurements)
         seconds = time.monotonic() - t0
 
         outcome, url = Outcome.NONE, ""
@@ -125,7 +127,7 @@ def investigate(deps: Deps, run: str, dry_run: bool = False) -> Result:
             seconds_to_diagnose=round(seconds, 2), steps=res.steps, input_tokens=res.input_tokens,
             output_tokens=res.output_tokens, model=deps.llm.model,
             root_cause=deps.redactor.redact(d.root_cause)[:500], signature=ctx.signature,
-            fix_json=_fix_json(d, deps.redactor),
+            fix_json=_fix_json(d, deps.redactor), flaky_rate=d.flaky.rate if d.flaky else None,
             verification=verification.status if verification else ""))
     return Result(ctx.run, d, outcome, url, seconds, notes)
 

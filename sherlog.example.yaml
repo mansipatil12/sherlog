@@ -16,6 +16,8 @@ notifiers:
 agent:
   max_steps: 20
   max_seconds: 300
+  flaky_max_runs: 10          # reruns per measure_flakiness call
+  flaky_budget_seconds: 600
 
 fix:
   enabled: true

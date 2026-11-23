@@ -2,9 +2,16 @@
 
 An open-source CLI agent that diagnoses failed CI/CD runs and opens pull requests with proposed fixes.
 
-```
-failed run ─► collect context ─► triage ─► agent loop (tools) ─► confident? ─► PR with root cause + evidence + risk
-                                                                  └─ no ────► diagnosis comment only
+```mermaid
+flowchart LR
+    A["Failed CI run"] --> B["Collect context<br/>log, diff, workflow, history"]
+    B --> C["Triage<br/>rule based"]
+    C --> D["Agent loop<br/>LLM plus tools"]
+    D --> E{"Confident and<br/>patch verified?"}
+    E -- yes --> F["Fix PR<br/>root cause, evidence, risk"]
+    E -- no --> G["Diagnosis comment"]
+    F --> H["Notify and record"]
+    G --> H
 ```
 
 - **Model-agnostic**: Anthropic, OpenAI (and OpenAI-compatible gateways), or local models via Ollama.
@@ -42,7 +49,7 @@ composite action in [action.yml](action.yml). Add `ANTHROPIC_API_KEY` (and optio
 
 1. **Collect**: failed job log, commit diff, workflow YAML, and the last N runs of the same workflow. A flip-rate flakiness score and a normalized failure signature per past failure are derived from the history.
 2. **Triage**: fast deterministic rules classify into `code_bug`, `test_failure`, `flaky_test`, `dependency_issue`, `infra_ci_config`, `secrets_permissions`. The agent can overrule this.
-3. **Investigate**: an LLM loop with tools `read_logs`, `grep_repo`, `read_file`, `git_blame`, `get_run_history`, `run_command_in_sandbox`, `record_hypothesis`. It must finish by calling `submit_diagnosis` (root cause, evidence, risk, calibrated confidence, optional exact-match edits). Step, time and output budgets apply; if the budget runs out the result is forced to low confidence and never becomes a PR.
+3. **Investigate**: an LLM loop with tools `read_logs`, `grep_repo`, `read_file`, `git_blame`, `get_run_history`, `run_command_in_sandbox`, `measure_flakiness`, `record_hypothesis`. It must finish by calling `submit_diagnosis` (root cause, evidence, risk, calibrated confidence, optional exact-match edits). Step, time and output budgets apply; if the budget runs out the result is forced to low confidence and never becomes a PR.
 4. **Act**: a PR is opened only if all hold: fixes enabled, a patch was proposed, confidence ≥ `fix.min_confidence` (default 0.8), the type is not comment-only (secrets/permissions, infra/CI config and flaky tests default to comment-only), the patch applies cleanly within size limits (`max_files`, `max_changed_lines`), and the patch is **verified** (below). Otherwise a diagnosis comment is posted on the PR (or the commit); when verification was the blocker, the comment says why and shows the command output.
 
 ### Similar past failures
@@ -54,6 +61,42 @@ embeddings) and puts up to `similar.max_hints` of them in the agent's first mess
 They are hints, not answers: the agent is told to confirm them against the current code and logs, and any reused
 patch still has to pass verification below. Hints never cross repositories, and low-confidence past diagnoses
 (`similar.min_confidence`) are ignored. Disable with `similar.enabled: false`.
+
+### Flaky-test handling
+
+When the history flips between pass and fail, or the failure smells of timing, ordering or shared state, the agent
+doesn't guess: it calls `measure_flakiness` on the narrowest command that runs the suspect test. sherlog reruns it in
+the sandbox (default 5 times, capped by `agent.flaky_max_runs` and `agent.flaky_budget_seconds`) and reports the
+failure count, a 95% Wilson interval and the distinct failure signatures. Timeouts are counted separately, not as failures.
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant S as sherlog
+    participant X as Sandbox
+    A->>S: measure_flakiness(command, runs=5)
+    loop each rerun
+        S->>X: run command
+        X-->>S: exit code and output
+    end
+    S-->>A: 2 of 5 failed, 95% CI, signatures
+    A->>S: submit_diagnosis(flaky_test, quarantine or fix_race)
+    S->>S: attach the measured numbers itself
+    S->>S: no measurement: cap confidence at 0.6
+    S->>S: failed every rerun: cap at 0.5, flag as deterministic
+    S->>S: reject patches that loosen the test
+```
+
+- **The numbers are sherlog's, not the model's.** The measurement is attached from the tool's own record. A
+  `flaky_test` claim with no measurement is capped at 0.6 confidence; a test that failed in every rerun is flagged as
+  deterministic (cap 0.5); one that never failed is flagged as unconfirmed (cap 0.6). A small sample is shown honestly:
+  0 failures in 5 reruns still has a 95% upper bound of about 43%.
+- **Recommendation, not a loosened assertion.** The agent picks `quarantine` (skip/xfail with a reason, when the
+  cause is unknown or external), `fix_race` (only with a concrete race or shared-state bug found) or `needs_more_data`.
+- **Guard in code.** For `flaky_test`, any patch that removes an assertion, widens a tolerance (`approx`, `delta`,
+  `toBeCloseTo`, ...) or adds a sleep/retry is refused, even if you remove `flaky_test` from `comment_only_types`.
+  This is a heuristic, so a human still reviews every PR.
+- By default `flaky_test` stays comment-only: you get the measurement and the recommendation in a comment.
 
 ### Patch verification
 
@@ -80,7 +123,7 @@ The sandbox has no network by default, so a command that needs to install depend
 | `llm` | `provider` (anthropic/openai/ollama), `model`, `api_key_env`, `base_url`, `max_tokens` |
 | `provider` | `name`, `token_env`, `api_url` |
 | `notifiers` | list of `{name, webhook_env}` |
-| `agent` | `max_steps`, `max_seconds`, `max_tool_output_bytes` |
+| `agent` | `max_steps`, `max_seconds`, `max_tool_output_bytes`, `flaky_max_runs`, `flaky_budget_seconds` |
 | `fix` | `enabled`, `min_confidence`, `max_files`, `max_changed_lines`, `comment_only_types`, `branch_prefix`, `verify`, `verify_timeout_seconds` |
 | `similar` | `enabled`, `min_similarity`, `max_hints`, `lookback`, `min_confidence` |
 | `sandbox` | `enabled`, `image`, `allow_network`, `timeout_seconds`, `memory`, `cpus` |
@@ -94,6 +137,7 @@ The sandbox has no network by default, so a command that needs to install depend
 | Secrets sent to the model | `redact.py`: known token formats, `key=value` secrets, URL credentials, private keys, high-entropy strings, values of secret-looking env vars, plus your own `extra_redact_patterns`. Applied to the whole initial context and to every tool result |
 | Prompt injection from logs/code | System prompt marks them as untrusted; the agent has no network or write tools; patches are size-limited and need a confidence threshold; a human reviews every PR |
 | Sandboxed commands | Docker with no network by default, no secrets, all capabilities dropped, memory/CPU/pids caps, tmpfs copy of the repo mounted read-only |
+| 'Fixing' flaky tests by weakening them | Measured reruns, plus a guard that rejects patches removing assertions or adding tolerances, sleeps or retries |
 | Fixes that don't fix anything | Patch verification: fails before, passes after, in the sandbox, or no PR |
 | Destructive or huge patches | Exact-match edits (the old text must match exactly once), max files/lines, no `.git` edits |
 
