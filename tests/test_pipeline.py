@@ -221,7 +221,9 @@ def test_old_database_is_migrated(tmp_path):
     c.commit(); c.close()
     from sherlog.store.db import Record
     s = Store(str(db))
-    assert s.all()[0]["verification"] in ("", None)
+    row = s.all()[0]
+    assert {"verification", "signature", "fix_json"} <= set(row.keys())
+    assert s.similar("a/b", "x", __import__("sherlog.config", fromlist=["SimilarConfig"]).SimilarConfig()) == []
     s.add(Record(provider="p", repo="a/b", run_id="2", failure_type="code_bug", outcome="pr", verification="passed"))
     assert compute_stats(s)["by_verification"] == {"passed": 1}
 

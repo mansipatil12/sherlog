@@ -59,11 +59,20 @@ class NotifierConfig(BaseModel):
     webhook_env: str = "SLACK_WEBHOOK_URL"
 
 
+class SimilarConfig(BaseModel):
+    enabled: bool = True
+    min_similarity: float = 0.85  # 1.0 = identical normalized error line
+    max_hints: int = 3
+    lookback: int = 300  # most recent investigations of the repo to compare against
+    min_confidence: float = 0.5  # ignore past diagnoses the agent itself was unsure about
+
+
 class Config(BaseModel):
     llm: LLMConfig = Field(default_factory=LLMConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
     fix: FixConfig = Field(default_factory=FixConfig)
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
+    similar: SimilarConfig = Field(default_factory=SimilarConfig)
     provider: ProviderConfig = Field(default_factory=ProviderConfig)
     notifiers: list[NotifierConfig] = Field(default_factory=list)
     history_runs: int = 10

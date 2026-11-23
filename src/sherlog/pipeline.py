@@ -1,6 +1,7 @@
 """Orchestrates: collect -> triage -> investigate -> fix/comment -> notify -> record."""
 from __future__ import annotations
 
+import json
 import logging
 import time
 from contextlib import contextmanager
@@ -11,7 +12,7 @@ from typing import Callable, ContextManager
 from .agent.loop import run_agent
 from .agent.tools.registry import ToolEnv
 from .config import Config
-from .context import collect_context
+from .context import collect_context, signature
 from .fix.guards import GuardError, should_open_pr
 from .fix.patcher import apply_edits
 from .fix.pr import open_fix_pr, render_body
@@ -60,6 +61,11 @@ def investigate(deps: Deps, run: str, dry_run: bool = False) -> Result:
     ctx.log, ctx.diff, ctx.workflow_yaml = (deps.redactor.redact(x) for x in (ctx.log, ctx.diff, ctx.workflow_yaml))
     tri = triage(ctx)
     notes: list[str] = []
+    ctx.signature = signature(ctx.log)
+    ctx.similar = deps.store.similar(ref.repo, ctx.signature, cfg.similar, exclude_run_id=ref.run_id)
+    if ctx.similar:
+        notes.append(f"{len(ctx.similar)} similar past failure(s) given to the agent as hints "
+                     f"(best: run {ctx.similar[0].run_id}, similarity {ctx.similar[0].similarity})")
 
     co = deps.checkout(prov.clone_url(ref.repo), ctx.run.sha) if deps.checkout else _nullcontext(None)
     with co as repo_dir:
@@ -117,7 +123,9 @@ def investigate(deps: Deps, run: str, dry_run: bool = False) -> Result:
             failure_type=d.failure_type.value, flaky_score=ctx.flaky_score, confidence=d.confidence,
             risk=d.risk.value, outcome=outcome.value, fixed=outcome is Outcome.PR, pr_url=url if outcome is Outcome.PR else "",
             seconds_to_diagnose=round(seconds, 2), steps=res.steps, input_tokens=res.input_tokens,
-            output_tokens=res.output_tokens, model=deps.llm.model, root_cause=d.root_cause[:500],
+            output_tokens=res.output_tokens, model=deps.llm.model,
+            root_cause=deps.redactor.redact(d.root_cause)[:500], signature=ctx.signature,
+            fix_json=_fix_json(d, deps.redactor),
             verification=verification.status if verification else ""))
     return Result(ctx.run, d, outcome, url, seconds, notes)
 
@@ -125,3 +133,13 @@ def investigate(deps: Deps, run: str, dry_run: bool = False) -> Result:
 @contextmanager
 def _nullcontext(v):
     yield v
+
+
+def _fix_json(d: Diagnosis, redactor: Redactor, max_chars: int = 800) -> str:
+    """Compact, redacted copy of the proposed fix for reuse as a hint later."""
+    fp = d.fix_proposal
+    if fp is None or not fp.edits:
+        return ""
+    return redactor.redact(json.dumps({
+        "summary": fp.summary[:500],
+        "edits": [{"path": e.path, "old": e.old[:max_chars], "new": e.new[:max_chars]} for e in fp.edits[:3]]}))

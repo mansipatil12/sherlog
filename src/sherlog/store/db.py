@@ -1,12 +1,16 @@
 """SQLite investigation store."""
 from __future__ import annotations
 
+import difflib
+import json
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
 from pydantic import BaseModel
+
+from ..models import Edit, SimilarFailure
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS investigations (
@@ -16,7 +20,8 @@ CREATE TABLE IF NOT EXISTS investigations (
   failure_type TEXT NOT NULL, flaky_score REAL, confidence REAL, risk TEXT,
   outcome TEXT NOT NULL, fixed INTEGER NOT NULL DEFAULT 0, pr_url TEXT,
   seconds_to_diagnose REAL, steps INTEGER, input_tokens INTEGER, output_tokens INTEGER,
-  model TEXT, root_cause TEXT, verification TEXT DEFAULT ''
+  model TEXT, root_cause TEXT, verification TEXT DEFAULT '',
+  signature TEXT DEFAULT '', fix_json TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_inv_repo ON investigations(repo);
 """
@@ -41,6 +46,8 @@ class Record(BaseModel):
     model: str = ""
     root_cause: str = ""
     verification: str = ""  # passed | failed | skipped | '' (no patch / verification off)
+    signature: str = ""  # normalized first error line, used to find similar past failures
+    fix_json: str = ""  # {"summary", "edits"} of the proposed fix, for reuse as a hint
 
 
 class Store:
@@ -51,10 +58,17 @@ class Store:
         self._conn = sqlite3.connect(self.path)
         self._conn.row_factory = sqlite3.Row
         self._conn.executescript(SCHEMA)
-        cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(investigations)")}
-        if "verification" not in cols:  # migrate DBs created before patch verification existed
-            with self._conn:
-                self._conn.execute("ALTER TABLE investigations ADD COLUMN verification TEXT DEFAULT ''")
+        self._migrate()
+
+    # columns added after v0.1.0: name -> DDL type
+    _ADDED = {"verification": "TEXT DEFAULT ''", "signature": "TEXT DEFAULT ''", "fix_json": "TEXT DEFAULT ''"}
+
+    def _migrate(self) -> None:
+        have = {r["name"] for r in self._conn.execute("PRAGMA table_info(investigations)")}
+        with self._conn:
+            for col, ddl in self._ADDED.items():
+                if col not in have:
+                    self._conn.execute(f"ALTER TABLE investigations ADD COLUMN {col} {ddl}")
 
     def add(self, r: Record) -> int:
         d = r.model_dump()
@@ -73,6 +87,33 @@ class Store:
         if since:
             q += " AND created_at>=?"; args.append(since)
         return self._conn.execute(q + " ORDER BY id", args).fetchall()
+
+    def similar(self, repo: str, signature: str, cfg, exclude_run_id: str = "") -> list[SimilarFailure]:
+        """Past investigations of the *same repo* with a similar failure signature, best first.
+
+        Scoped to one repo on purpose: another repo's root causes and patches must never leak into this repo's
+        prompts or PRs. Ranking prefers verified, merged-quality evidence (verified PRs) over mere guesses.
+        """
+        if not cfg.enabled or not signature:
+            return []
+        rows = self._conn.execute(
+            "SELECT * FROM investigations WHERE repo=? AND signature<>'' AND run_id<>? AND confidence>=? "
+            "ORDER BY id DESC LIMIT ?", (repo, exclude_run_id, cfg.min_confidence, cfg.lookback)).fetchall()
+        scored: list[tuple[tuple, SimilarFailure]] = []
+        for r in rows:
+            sim = 1.0 if r["signature"] == signature else difflib.SequenceMatcher(None, signature, r["signature"]).ratio()
+            if sim < cfg.min_similarity:
+                continue
+            fix = json.loads(r["fix_json"]) if r["fix_json"] else {}
+            sf = SimilarFailure(
+                run_id=r["run_id"], similarity=round(sim, 2), failure_type=r["failure_type"],
+                root_cause=r["root_cause"] or "", confidence=r["confidence"] or 0.0, outcome=r["outcome"],
+                verification=r["verification"] or "", pr_url=r["pr_url"] or "",
+                fix_summary=fix.get("summary", ""), fix_edits=[Edit(**e) for e in fix.get("edits", [])])
+            rank = (sf.verification == "passed" and sf.outcome == "pr", sf.similarity, sf.confidence, r["id"])
+            scored.append((rank, sf))
+        scored.sort(key=lambda t: t[0], reverse=True)
+        return [sf for _, sf in scored[: cfg.max_hints]]
 
     def close(self) -> None:
         self._conn.close()

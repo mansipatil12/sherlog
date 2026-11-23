@@ -40,6 +40,26 @@ class RunInfo(BaseModel):
     pr_number: int | None = None
 
 
+class Edit(BaseModel):
+    path: str
+    old: str
+    new: str
+
+
+class SimilarFailure(BaseModel):
+    """A past investigation of the same repo whose failure signature resembles the current one."""
+    run_id: str
+    similarity: float
+    failure_type: str
+    root_cause: str
+    confidence: float = 0.0
+    outcome: str = ""
+    verification: str = ""
+    pr_url: str = ""
+    fix_summary: str = ""
+    fix_edits: list[Edit] = Field(default_factory=list)
+
+
 class Context(BaseModel):
     run: RunInfo
     log: str
@@ -49,6 +69,8 @@ class Context(BaseModel):
     history_signatures: dict[str, str] = Field(default_factory=dict)
     flaky_score: float = 0.0  # 0..1, share of recent runs that flip pass/fail
     default_branch: str = "main"
+    signature: str = ""
+    similar: list[SimilarFailure] = Field(default_factory=list)
 
 
 class Triage(BaseModel):
@@ -60,12 +82,6 @@ class Triage(BaseModel):
 class Evidence(BaseModel):
     source: str
     excerpt: str
-
-
-class Edit(BaseModel):
-    path: str
-    old: str
-    new: str
 
 
 class FixProposal(BaseModel):
