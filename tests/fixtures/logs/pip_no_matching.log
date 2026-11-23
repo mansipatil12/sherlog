@@ -1,0 +1,5 @@
+2026-03-07T12:30:00.0000000Z ##[group]Run pip install -r requirements.txt
+2026-03-07T12:30:04.0000000Z Collecting requests==2.99.0
+2026-03-07T12:30:04.5000000Z ERROR: Could not find a version that satisfies the requirement requests==2.99.0 (from versions: 2.30.0, 2.31.0, 2.32.3)
+2026-03-07T12:30:04.5000000Z ERROR: No matching distribution found for requests==2.99.0
+2026-03-07T12:30:04.9000000Z ##[error]Process completed with exit code 1.

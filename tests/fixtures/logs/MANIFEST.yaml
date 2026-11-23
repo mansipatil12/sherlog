@@ -1,0 +1,8 @@
+# fixture -> expected heuristic triage result
+pytest_assertion.log:   test_failure
+npm_eresolve.log:       dependency_issue
+pip_no_matching.log:    dependency_issue
+permission_denied.log:  secrets_permissions
+go_compile.log:         code_bug
+runner_disk_full.log:   infra_ci_config
+flaky_timeout.log:      test_failure

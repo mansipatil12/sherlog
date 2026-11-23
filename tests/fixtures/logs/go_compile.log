@@ -1,0 +1,5 @@
+2026-03-11T09:45:00.0000000Z ##[group]Run go build ./...
+2026-03-11T09:45:08.0000000Z # github.com/acme/api/internal/handler
+2026-03-11T09:45:08.0000000Z internal/handler/user.go:57:20: undefined: ctx
+2026-03-11T09:45:08.0000000Z internal/handler/user.go:61:3: too many arguments in call to svc.Find
+2026-03-11T09:45:08.1000000Z ##[error]Process completed with exit code 1.

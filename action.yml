@@ -1,0 +1,25 @@
+name: sherlog
+description: Diagnose a failed workflow run and open a fix PR or post a diagnosis.
+inputs:
+  run-id:
+    description: Run to investigate
+    default: ${{ github.event.workflow_run.id }}
+  github-token:
+    description: Token with contents:write, pull-requests:write, actions:read
+    required: true
+  llm-provider: { default: anthropic }
+  llm-model: { default: claude-sonnet-5-5 }
+  config: { default: sherlog.yaml }
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with: { python-version: '3.12' }
+    - run: pip install "${{ github.action_path }}"
+      shell: bash
+    - run: sherlog investigate --run "${{ inputs.run-id }}" --repo "${{ github.repository }}" --config "${{ inputs.config }}"
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        SHERLOG_LLM__PROVIDER: ${{ inputs.llm-provider }}
+        SHERLOG_LLM__MODEL: ${{ inputs.llm-model }}

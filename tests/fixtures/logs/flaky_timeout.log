@@ -1,0 +1,8 @@
+2026-03-16T11:00:00.0000000Z ##[group]Run npm test
+2026-03-16T11:00:20.0000000Z FAIL src/queue.test.ts
+2026-03-16T11:00:20.0000000Z   ● queue › drains within 100ms
+2026-03-16T11:00:20.0000000Z     expect(received).toBeLessThan(expected)
+2026-03-16T11:00:20.0000000Z     Expected: < 100
+2026-03-16T11:00:20.0000000Z     Received: 143
+2026-03-16T11:00:20.5000000Z Tests:       1 failed, 212 passed, 213 total
+2026-03-16T11:00:20.6000000Z ##[error]Process completed with exit code 1.

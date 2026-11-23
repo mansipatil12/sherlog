@@ -1,0 +1,25 @@
+# Copy to .github/workflows/sherlog.yml in YOUR repo.
+name: sherlog
+on:
+  workflow_run:
+    workflows: ["CI"]        # names of the workflows to watch
+    types: [completed]
+permissions:
+  actions: read
+  contents: write            # used only to create sherlog/fix-* branches; sherlog refuses default branch
+  pull-requests: write
+jobs:
+  investigate:
+    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      - uses: sherlog-ci/sherlog@v0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
