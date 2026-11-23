@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS investigations (
   seconds_to_diagnose REAL, steps INTEGER, input_tokens INTEGER, output_tokens INTEGER,
   model TEXT, root_cause TEXT, verification TEXT DEFAULT '',
   signature TEXT DEFAULT '', fix_json TEXT DEFAULT '', flaky_rate REAL,
-  pr_state TEXT DEFAULT '', pr_state_at TEXT DEFAULT ''
+  pr_state TEXT DEFAULT '', pr_state_at TEXT DEFAULT '', summary TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_inv_repo ON investigations(repo);
 """
@@ -49,6 +49,7 @@ class Record(BaseModel):
     verification: str = ""  # passed | failed | skipped | '' (no patch / verification off)
     signature: str = ""  # normalized first error line, used to find similar past failures
     fix_json: str = ""  # {"summary", "edits"} of the proposed fix, for reuse as a hint
+    summary: str = ""  # plain-language note
     pr_state: str = ""  # '' | open | merged | closed (filled in by `sherlog sync`)
     flaky_rate: float | None = None  # measured failure rate from sandbox reruns (flaky_test only)
 
@@ -66,7 +67,8 @@ class Store:
     # columns added after v0.1.0: name -> DDL type
     _ADDED = {"verification": "TEXT DEFAULT ''", "signature": "TEXT DEFAULT ''", "fix_json": "TEXT DEFAULT ''",
               "flaky_rate": "REAL",
-              "pr_state": "TEXT DEFAULT ''", "pr_state_at": "TEXT DEFAULT ''"}
+              "pr_state": "TEXT DEFAULT ''", "pr_state_at": "TEXT DEFAULT ''",
+              "summary": "TEXT DEFAULT ''"}
 
     def _migrate(self) -> None:
         have = {r["name"] for r in self._conn.execute("PRAGMA table_info(investigations)")}

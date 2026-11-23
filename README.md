@@ -22,6 +22,7 @@ flowchart LR
 - **Safe by construction**: PRs only, and never to the default branch (enforced in code, not just by token scope). Secrets are redacted from logs, diffs, file contents and tool output before they reach the model, a PR, or Slack.
 - **Pluggable**: CI providers (GitHub Actions today) and notifiers (Slack today) are entry-point plugins.
 - **Measured**: every investigation is stored in SQLite; `sherlog stats` shows what it is worth.
+- **Readable by everyone**: a plain-language "what happened and what to do" for non-engineers leads Slack and PRs.
 
 ## Quickstart
 
@@ -117,6 +118,47 @@ The sandbox has no network by default, so a command that needs to install depend
 
 5. **Record**: failure type, time to diagnose, confidence, tokens, outcome and fixed/not go to SQLite (`~/.sherlog/sherlog.db`).
 
+## Plain-language summaries
+
+Root causes are written for engineers. Each investigation also gets a 2-3 sentence note for everyone else:
+*what happened* and *what to do*. It leads the Slack message, heads the PR or comment ("In plain words"), is stored in
+SQLite, and shows in the dashboard detail panel.
+
+```mermaid
+flowchart LR
+    D["Technical diagnosis"] --> L{"summary.use_llm?"}
+    L -- yes --> M["LLM writes the note<br/>facts only, strict prompt"]
+    M --> V{"Validator passes?<br/>20 to 600 chars, no code,<br/>paths, URLs or hashes"}
+    V -- yes --> N["Plain-language note"]
+    V -- "no, or the call failed" --> T["Deterministic template<br/>one per failure type"]
+    L -- no --> T
+    T --> N
+    N --> A["PR or comment header"]
+    N --> B["Slack, first line"]
+    N --> C["SQLite and dashboard"]
+```
+
+Example Slack message:
+
+> :mag: **sherlog** looked into a failed build of `acme/app` (run #1234)
+>
+> The build failed because of a problem with a third-party package or version it relies on. sherlog proposed a fix and
+> opened a pull request; an engineer should review it before it is merged.
+>
+> **Type:** dependency_issue  **Confidence:** 86%  **Risk:** low
+> **Technical root cause:** requests==2.99.0 does not exist on PyPI
+> PR opened: https://github.com/acme/app/pull/57
+
+How it stays honest:
+- The model sees only a handful of facts (type, root cause, confidence, risk, what sherlog actually did), redacted,
+  and is told to use nothing else, to say so when confidence is under 70%, and never to promise a fix.
+- The note is written *after* sherlog decides what it will do, and rewritten if a planned PR falls through, so it
+  never claims a PR that doesn't exist.
+- Output that is empty, too long, or contains code fences, URLs, file paths or hashes is replaced by the template.
+  A failed model call also falls back to the template: a summary can never fail an investigation.
+- `summary.use_llm: false` uses only the template (no extra model call); `summary.enabled: false` turns the note off.
+  The extra call's tokens are included in the stored token counts.
+
 ## Dashboard and confidence calibration
 
 ```bash
@@ -174,6 +216,7 @@ Content-Security-Policy, and renders all data with `textContent` since root caus
 | `notifiers` | list of `{name, webhook_env}` |
 | `agent` | `max_steps`, `max_seconds`, `max_tool_output_bytes`, `flaky_max_runs`, `flaky_budget_seconds` |
 | `fix` | `enabled`, `min_confidence`, `max_files`, `max_changed_lines`, `comment_only_types`, `branch_prefix`, `verify`, `verify_timeout_seconds` |
+| `summary` | `enabled`, `use_llm` |
 | `calibration` | `target_precision` (0.9), `min_samples` (10) |
 | `similar` | `enabled`, `min_similarity`, `max_hints`, `lookback`, `min_confidence` |
 | `sandbox` | `enabled`, `image`, `allow_network`, `timeout_seconds`, `memory`, `cpus` |

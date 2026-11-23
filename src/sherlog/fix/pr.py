@@ -22,6 +22,7 @@ def render_body(ctx: Context, d: Diagnosis, diff: str = "", pr: bool = True,
     parts = [
         f"## sherlog diagnosis for run [#{ctx.run.ref.run_id}]({ctx.run.url})",
         f"**Failure type:** `{d.failure_type.value}` · **Confidence:** {d.confidence:.0%} · **Risk:** `{d.risk.value}`",
+        *([f"> **In plain words:** {d.summary}"] if d.summary else []),
         f"### Root cause\n{d.root_cause}",
         f"### Evidence\n{ev}",
     ]

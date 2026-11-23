@@ -16,7 +16,7 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'se
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/style.css": ("style.css", "text/css; charset=utf-8")}
 LIST_COLUMNS = ("id", "created_at", "repo", "run_id", "job", "failure_type", "confidence", "risk", "outcome",
-                "fixed", "pr_url", "pr_state", "verification", "seconds_to_diagnose", "flaky_rate", "root_cause")
+                "fixed", "pr_url", "pr_state", "verification", "seconds_to_diagnose", "flaky_rate", "root_cause", "summary")
 
 
 def _row(r, columns=None) -> dict:

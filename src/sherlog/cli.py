@@ -63,6 +63,8 @@ def investigate(
         return
     d = res.diagnosis
     console.print(f"[bold]{d.failure_type.value}[/]  confidence {d.confidence:.0%}  risk {d.risk.value}")
+    if d.summary:
+        console.print(f"[bold]In plain words:[/] {d.summary}")
     console.print(f"[bold]Root cause:[/] {d.root_cause}")
     for n in res.notes:
         console.print(f"[dim]- {n}[/]")

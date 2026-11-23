@@ -18,9 +18,11 @@ class SlackNotifier:
     def build_payload(self, run: RunInfo, d: Diagnosis, outcome: Outcome, url: str = "") -> dict:
         action = {Outcome.PR: f"PR opened: {url}", Outcome.COMMENT: f"Diagnosis posted: {url}",
                   Outcome.NONE: "No action taken"}[outcome]
-        text = (f":mag: *sherlog* investigated `{run.ref.repo}` run <{run.url}|#{run.ref.run_id}>\n"
+        head = f":mag: *sherlog* looked into a failed build of `{run.ref.repo}` (<{run.url}|run #{run.ref.run_id}>)\n"
+        plain = f"{d.summary}\n\n" if d.summary else ""
+        text = (f"{head}{plain}"
                 f"*Type:* {d.failure_type.value}  *Confidence:* {d.confidence:.0%}  *Risk:* {d.risk.value}\n"
-                f"*Root cause:* {d.root_cause}\n{action}")
+                f"*Technical root cause:* {d.root_cause}\n{action}")
         return {"text": self.redactor.redact(text)}
 
     def notify(self, run: RunInfo, diagnosis: Diagnosis, outcome: Outcome, url: str = "") -> None:

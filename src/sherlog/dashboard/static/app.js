@@ -130,6 +130,7 @@ async function showDetail(id) {
   add("Patch verification", d.verification); add("PR state", d.pr_state);
   add("Flaky rate (measured)", d.flaky_rate === null ? "" : pct(d.flaky_rate));
   add("Time to diagnose", d.seconds_to_diagnose + "s"); add("Model", d.model);
+  add("In plain words", d.summary);
   add("Root cause", d.root_cause);
   if (d.fix && d.fix.summary) add("Proposed fix", d.fix.summary);
   box.append(dl);

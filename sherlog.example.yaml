@@ -38,6 +38,10 @@ similar:                     # reuse earlier root causes/fixes of this repo as h
   min_similarity: 0.85
   max_hints: 3
 
+summary:                     # plain-language note for non-experts (Slack, PR header, dashboard)
+  enabled: true
+  use_llm: true              # false = deterministic template, no extra model call
+
 calibration:                 # used by `sherlog calibrate` and the dashboard
   target_precision: 0.9      # share of opened PRs you want to see merged
   min_samples: 10

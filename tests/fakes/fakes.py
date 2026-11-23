@@ -9,10 +9,16 @@ class FakeLLM:
     """Replays scripted responses; records what it was sent."""
     model = "fake-model"
 
-    def __init__(self, script: list[LLMResponse]):
-        self.script, self.calls = list(script), []
+    def __init__(self, script: list[LLMResponse], summary_text: str = ""):
+        self.script, self.calls, self.summary_calls = list(script), [], []
+        self.summary_text = summary_text  # "" -> sherlog falls back to its template
 
     def chat(self, system, messages, tools=None):
+        if tools is None:  # a tool-less call is the plain-language summary (or a chat answer), not an agent step
+            self.summary_calls.append({"system": system, "messages": list(messages)})
+            if isinstance(self.summary_text, Exception):
+                raise self.summary_text
+            return LLMResponse(text=self.summary_text, input_tokens=3, output_tokens=2)
         self.calls.append({"system": system, "messages": list(messages), "tools": tools})
         return self.script.pop(0) if self.script else LLMResponse(text="")
 

@@ -124,6 +124,7 @@ class Diagnosis(BaseModel):
     flaky_recommendation: str = ""  # quarantine | fix_race | needs_more_data (flaky_test only)
     flaky: FlakyMeasurement | None = None  # attached by sherlog from sandbox reruns
     flaky_note: str = ""
+    summary: str = ""  # plain-language note for non-experts, written by sherlog after diagnosis
 
 
 class Outcome(str, Enum):

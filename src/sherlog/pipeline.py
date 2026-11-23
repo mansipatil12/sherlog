@@ -25,6 +25,7 @@ from .providers.base import CIProvider
 from .redact import Redactor
 from .sandbox.base import Sandbox, SandboxUnavailable
 from .store.db import Record, Store
+from .summary import summarize
 from .triage import triage
 
 log = logging.getLogger("sherlog")
@@ -84,6 +85,7 @@ def investigate(deps: Deps, run: str, dry_run: bool = False) -> Result:
         seconds = time.monotonic() - t0
 
         outcome, url = Outcome.NONE, ""
+        extra_in = extra_out = 0
         ok, why = should_open_pr(d, cfg.fix)
         verification: Verification | None = None
         if ok and repo_dir is not None:
@@ -97,6 +99,10 @@ def investigate(deps: Deps, run: str, dry_run: bool = False) -> Result:
                                                 deps.sandbox_factory, cfg, deps.redactor)
                     if not verification.ok:
                         ok, why = False, f"patch not verified ({verification.status}): {verification.reason}"
+        planned = Outcome.PR if (ok and repo_dir is not None) else Outcome.COMMENT
+        if cfg.summary.enabled:
+            sm = summarize(deps.llm, ctx.run, d, planned, cfg.summary, deps.redactor)
+            d.summary, extra_in, extra_out = sm.text, sm.input_tokens, sm.output_tokens
         if dry_run:
             notes.append(f"dry run: would {'open PR' if ok else 'comment'} ({why})")
         else:
@@ -112,6 +118,9 @@ def investigate(deps: Deps, run: str, dry_run: bool = False) -> Result:
                 body = deps.redactor.redact(render_body(ctx, d, pr=False, v=verification))
                 url = prov.post_comment(ref.repo, ctx.run, body)
                 outcome = Outcome.COMMENT
+            if cfg.summary.enabled and outcome != planned:  # the PR fell through: the note must match what happened
+                sm = summarize(deps.llm, ctx.run, d, outcome, cfg.summary, deps.redactor)
+                d.summary, extra_in, extra_out = sm.text, extra_in + sm.input_tokens, extra_out + sm.output_tokens
 
     for n in deps.notifiers:
         try:
@@ -124,8 +133,8 @@ def investigate(deps: Deps, run: str, dry_run: bool = False) -> Result:
             provider=ref.provider, repo=ref.repo, run_id=ref.run_id, job=ctx.run.job,
             failure_type=d.failure_type.value, flaky_score=ctx.flaky_score, confidence=d.confidence,
             risk=d.risk.value, outcome=outcome.value, fixed=outcome is Outcome.PR, pr_url=url if outcome is Outcome.PR else "",
-            seconds_to_diagnose=round(seconds, 2), steps=res.steps, input_tokens=res.input_tokens,
-            output_tokens=res.output_tokens, model=deps.llm.model,
+            seconds_to_diagnose=round(seconds, 2), steps=res.steps, input_tokens=res.input_tokens + extra_in,
+            output_tokens=res.output_tokens + extra_out, summary=d.summary, model=deps.llm.model,
             root_cause=deps.redactor.redact(d.root_cause)[:500], signature=ctx.signature,
             fix_json=_fix_json(d, deps.redactor), flaky_rate=d.flaky.rate if d.flaky else None,
             verification=verification.status if verification else ""))

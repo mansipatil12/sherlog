@@ -74,6 +74,11 @@ class CalibrationConfig(BaseModel):
     min_samples: int = 10  # resolved (merged/closed) PRs needed before recommending anything
 
 
+class SummaryConfig(BaseModel):
+    enabled: bool = True
+    use_llm: bool = True  # False = always use the deterministic template (no extra model call)
+
+
 class Config(BaseModel):
     llm: LLMConfig = Field(default_factory=LLMConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
@@ -81,6 +86,7 @@ class Config(BaseModel):
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
     similar: SimilarConfig = Field(default_factory=SimilarConfig)
     calibration: CalibrationConfig = Field(default_factory=CalibrationConfig)
+    summary: SummaryConfig = Field(default_factory=SummaryConfig)
     provider: ProviderConfig = Field(default_factory=ProviderConfig)
     notifiers: list[NotifierConfig] = Field(default_factory=list)
     history_runs: int = 10
