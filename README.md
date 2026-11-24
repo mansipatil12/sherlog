@@ -32,7 +32,7 @@ flowchart LR
 Requires Python 3.11+. Docker is optional (needed only for the sandbox tool).
 
 ```bash
-pip install -e .                       # from a clone of this repo
+pip install sherlog-ci                 # installs the `sherlog` command (or: pip install -e . from a clone)
 export GITHUB_TOKEN=...                # needs: actions:read, contents:write, pull-requests:write
 export ANTHROPIC_API_KEY=...           # or OPENAI_API_KEY, or use Ollama (no key)
 

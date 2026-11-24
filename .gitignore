@@ -9,3 +9,4 @@ dist/
 brag-output*/
 .agents/
 .claude/
+dist/
