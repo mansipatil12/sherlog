@@ -1,4 +1,5 @@
 # Copy to .github/workflows/sherlog.yml in YOUR repo.
+# Pin to a release tag instead of @main once you want stable behaviour.
 name: sherlog
 on:
   workflow_run:
@@ -17,7 +18,7 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
-      - uses: sherlog-ci/sherlog@v0
+      - uses: mansipatil12/sherlog@main
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
         env:

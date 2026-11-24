@@ -49,7 +49,7 @@ Local model: `SHERLOG_LLM__PROVIDER=ollama SHERLOG_LLM__MODEL=llama3.1 sherlog i
 
 ### Run it automatically on failures
 
-Copy [.github/workflows/sherlog.example.yml](.github/workflows/sherlog.example.yml) into your repo as
+Copy [docs/sherlog.example.yml](docs/sherlog.example.yml) into your repo as
 `.github/workflows/sherlog.yml`. It fires on `workflow_run` completion with a failure conclusion and calls the
 composite action in [action.yml](action.yml). Add `ANTHROPIC_API_KEY` (and optionally `SLACK_WEBHOOK_URL`) as repo secrets.
 
