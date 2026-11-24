@@ -2,6 +2,8 @@
 
 An open-source CLI agent that diagnoses failed CI/CD runs and opens pull requests with proposed fixes.
 
+[![sherlog launch video: click to play](docs/images/brag.jpg)](docs/brag.mp4)
+
 ```mermaid
 flowchart LR
     A["Failed CI run"] --> B["Collect context<br/>log, diff, workflow, history"]
