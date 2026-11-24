@@ -7,3 +7,5 @@ sherlog.yaml
 dist/
 
 brag-output*/
+.agents/
+.claude/
